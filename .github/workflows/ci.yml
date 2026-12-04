@@ -18,6 +18,7 @@ permissions:
 
 jobs:
     checks:
+        timeout-minutes: 30
         name: Checks (Python ${{ matrix.python-version }})
         runs-on: ubuntu-latest
         strategy:
@@ -57,6 +58,7 @@ jobs:
               run: .venv/bin/bandit -r src -q -x ./tests,./.venv
 
     tests:
+        timeout-minutes: 30
         name: Tests (Python ${{ matrix.python-version }})
         runs-on: ubuntu-latest
         strategy:
@@ -92,6 +94,7 @@ jobs:
                   path: coverage.xml
 
     scan:
+        timeout-minutes: 30
         name: Scan
         needs: [tests]
         # Fork PRs never run scan (no secrets on untrusted code). Same-repo PRs run only
@@ -154,6 +157,7 @@ jobs:
                       });
 
     smoke-package:
+        timeout-minutes: 30
         name: Smoke package
         needs: [checks, tests]
         runs-on: ubuntu-latest
@@ -184,6 +188,7 @@ jobs:
               run: .venv/bin/python scripts/smoke_package.py
 
     publish:
+        timeout-minutes: 30
         name: Publish
         needs: [checks, tests, scan, smoke-package]
         # Publish runs only from main dispatch or v* tags. Sonar must succeed — scan is
