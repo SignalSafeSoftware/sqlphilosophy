@@ -42,16 +42,40 @@ jobs:
                   uv export --extra dev --frozen --no-emit-project -o requirements-dev.txt
                   .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
                   .venv/bin/python -m pip install --no-deps -e .
+                  .venv/bin/python -m pip check
+
+            - name: Audit every locked registry dependency
+              if: matrix.python-version == '3.12'
+              run: |
+                  .venv/bin/python - <<'PY'
+                  import os
+                  from pathlib import Path
+                  import tomllib
+
+                  lock = tomllib.loads(Path("uv.lock").read_text())
+                  requirements = Path(os.environ["RUNNER_TEMP"]) / "sqlphilosophy-audit.txt"
+                  lines = []
+                  for package in lock["package"]:
+                      if "registry" not in package["source"]:
+                          continue
+                      distributions = [package.get("sdist"), *package.get("wheels", [])]
+                      hashes = sorted({item["hash"] for item in distributions if item})
+                      if not hashes:
+                          raise ValueError(f"Missing locked hashes for {package['name']}")
+                      lines.append(f"{package['name']}=={package['version']}" + "".join(f" --hash={value}" for value in hashes))
+                  requirements.write_text("\n".join(lines) + "\n")
+                  PY
+                  uv tool run --no-build --from pip-audit==2.10.1 pip-audit --strict --require-hashes --no-deps --disable-pip --progress-spinner off -r "$RUNNER_TEMP/sqlphilosophy-audit.txt"
 
             - name: Ruff
               if: matrix.python-version == '3.12'
               run: |
-                  .venv/bin/ruff check src tests docs/examples
-                  .venv/bin/ruff format --check src tests docs/examples
+                  .venv/bin/ruff check src tests docs/examples scripts
+                  .venv/bin/ruff format --check src tests docs/examples scripts
 
             - name: Mypy
               if: matrix.python-version == '3.12'
-              run: .venv/bin/mypy --strict src tests/typing --install-types --non-interactive
+              run: .venv/bin/mypy --strict src tests/typing scripts --install-types --non-interactive
 
             - name: Bandit
               if: matrix.python-version == '3.12'
@@ -82,6 +106,7 @@ jobs:
                   uv export --extra dev --frozen --no-emit-project -o requirements-dev.txt
                   .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
                   .venv/bin/python -m pip install --no-deps -e .
+                  .venv/bin/python -m pip check
 
             - name: Pytest with coverage
               run: .venv/bin/python -m pytest -q --cov-report=xml
@@ -96,16 +121,9 @@ jobs:
     scan:
         timeout-minutes: 30
         name: Scan
-        needs: [tests]
-        # Fork PRs never run scan (no secrets on untrusted code). Same-repo PRs run only
-        # with the "scan" label. Push (including v* tags) and workflow_dispatch always scan.
-        if: |
-            (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-            (
-                github.event_name == 'workflow_dispatch' ||
-                github.event_name == 'push' ||
-                (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'scan'))
-            )
+        needs: [checks, tests]
+        # Secrets stay unavailable to fork PRs; every trusted PR and push is scanned.
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -113,6 +131,11 @@ jobs:
         env:
             SONAR_TOKEN: ${{ secrets.PACKAGES_SONAR_TOKEN }}
         steps:
+            - name: Require language and dependency checks
+              if: needs.checks.result != 'success' || needs.tests.result != 'success'
+              run: |
+                  echo "::error::Language and complete dependency checks must succeed."
+                  exit 1
             - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
@@ -140,6 +163,8 @@ jobs:
 
             - name: SonarCloud scan
               uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
+              with:
+                  args: -Dsonar.qualitygate.wait=true
               env:
                   SONAR_TOKEN: ${{ env.SONAR_TOKEN }}
 
@@ -159,9 +184,15 @@ jobs:
     smoke-package:
         timeout-minutes: 30
         name: Smoke package
-        needs: [checks, tests]
+        needs: [checks, tests, scan]
+        if: ${{ !cancelled() }}
         runs-on: ubuntu-latest
         steps:
+            - name: Require verification and the trusted-ref quality gate
+              if: needs.checks.result != 'success' || needs.tests.result != 'success' || ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.scan.result != 'success')
+              run: |
+                  echo "::error::Language checks, dependency audit and trusted-ref Sonar gate must succeed."
+                  exit 1
             - uses: actions/checkout@v7
 
             - uses: actions/setup-python@v7
@@ -178,6 +209,7 @@ jobs:
                   uv export --extra dev --frozen --no-emit-project -o requirements-dev.txt
                   .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
                   .venv/bin/python -m pip install --no-deps -e .
+                  .venv/bin/python -m pip check
 
             - name: Validate docs examples
               run: |

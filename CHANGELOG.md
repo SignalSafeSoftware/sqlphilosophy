@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Require SQLAlchemy 2.1.10 to include the maintainer's fix for GHSA-r8f3-r58r-x62g; update the generated lock without unrelated dependency changes.
+
+### Changed
+
+- Analyze owned verification/configuration code and enforce complete dependency audits and the trusted-ref Sonar quality gate before the required package check can pass.
+- Verify wheel imports in the clean installed interpreter instead of the editable source environment.
+
 ## [0.4.0] - Prepared 2026-11-24
 
 ### Changed

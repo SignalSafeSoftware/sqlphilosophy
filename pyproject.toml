@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=84.2.1,<85", "wheel>=0.46,<1"]
+requires = ["setuptools>=84.2.1,<85", "wheel>=0.46.2,<1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -25,7 +25,7 @@ classifiers = [
 dynamic = ["version"]
 dependencies = [
     "servicephilosophy>=0.1.2,<0.2",
-    "sqlalchemy>=2.1.9,<2.2",
+    "sqlalchemy>=2.1.10,<2.2",
 ]
 
 [project.optional-dependencies]
@@ -40,6 +40,7 @@ dev = [
     "greenlet>=3.0",
     "build>=1.6.1,<2",
     "twine>=5",
+    "docutils>=0.23.1",
     "ruff>=0.15",
     "mypy>=1.11",
     "bandit>=1.7",

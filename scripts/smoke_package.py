@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import importlib
+import json
 import shutil
 import subprocess
 import sys
@@ -52,16 +52,32 @@ def main() -> None:
     try:
         run([sys.executable, "-m", "venv", str(venv_dir)])
         pip = venv_dir / "bin" / "pip"
-        run([str(pip), "install", str(wheel)])
+        run([str(pip), "install", "--only-binary", ":all:", str(wheel)])
 
-        for module in IMPORT_MODULES:
-            importlib.import_module(module)
+        run(
+            [
+                str(venv_dir / "bin" / "python"),
+                "-I",
+                "-c",
+                """
+import importlib
+import json
+import sys
 
-        for module, names in NAMED_IMPORTS:
-            mod = importlib.import_module(module)
-            for name in names:
-                if not hasattr(mod, name):
-                    raise SystemExit(f"smoke_package: missing {module}.{name}")
+for module in json.loads(sys.argv[1]):
+    loaded = importlib.import_module(module)
+    print(f"Installed import verified: {loaded.__file__}")
+for module, names in json.loads(sys.argv[2]):
+    loaded = importlib.import_module(module)
+    for name in names:
+        if not hasattr(loaded, name):
+            raise SystemExit(f"smoke_package: missing {module}.{name}")
+""",
+                json.dumps(IMPORT_MODULES),
+                json.dumps(NAMED_IMPORTS),
+            ],
+            cwd=venv_dir,
+        )
 
         verify_py_typed(wheel)
 
@@ -80,11 +96,7 @@ def verify_sdist_contents(dist_dir: Path) -> None:
         listing = archive.getnames()
 
     required_suffixes = ("README.md", "LICENSE", "py.typed", "VERSION")
-    missing = [
-        suffix
-        for suffix in required_suffixes
-        if not any(path.endswith(suffix) for path in listing)
-    ]
+    missing = [suffix for suffix in required_suffixes if not any(path.endswith(suffix) for path in listing)]
     if missing:
         raise SystemExit(f"smoke_package: sdist is missing required files: {missing}")
 

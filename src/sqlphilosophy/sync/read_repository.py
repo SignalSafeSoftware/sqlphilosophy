@@ -13,14 +13,14 @@ class ReadModel:
     """Identity of a computed, read-only resource; never a persisted table."""
 
 
-class ReadRepository[Model: ReadModel, Factory: RepositoryFactory](ServiceRepository[Factory]):
+class ReadRepository[T: ReadModel, Factory: RepositoryFactory](ServiceRepository[Factory]):
     """Own a computed read on the caller's existing transaction and factory.
 
     Query assembly stays in ordinary SQL Philosophy repositories/builders. This
     class does not invent a mapped row, open a transaction or supply write methods.
     """
 
-    def __init__(self, model: type[Model], session: Session, factory: Factory) -> None:
+    def __init__(self, model: type[T], session: Session, factory: Factory) -> None:
         if not issubclass(model, ReadModel):
             raise TypeError("Computed repositories require a nominal ReadModel")
         super().__init__(factory)
