@@ -66,19 +66,15 @@ sqlphilosophy = ["py.typed", "VERSION"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-addopts = "--cov=sqlphilosophy --cov-report=term-missing --cov-fail-under=100"
+addopts = "--cov=sqlphilosophy --cov=docs/examples --cov=scripts.audit_requirements --cov-report=term-missing --cov-fail-under=100"
 
 [tool.coverage.run]
-source = ["sqlphilosophy"]
-omit = ["scripts/*"]
+source = ["sqlphilosophy", "docs/examples", "scripts.audit_requirements"]
 branch = true
 
 [tool.coverage.report]
 fail_under = 100
 show_missing = true
-exclude_also = [
-    "raise NotImplementedError",
-]
 
 [tool.mypy]
 python_version = "3.12"

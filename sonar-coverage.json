@@ -1,0 +1,7 @@
+{
+  "reports": ["coverage.xml", "coverage/sonar-policy.xml"],
+  "nonExecutable": {},
+  "testHarnesses": {
+    "scripts/smoke_package.py": "Existing installed-wheel integration test: it builds isolated artifacts exclusively to assert metadata, import contracts, type markers and source-distribution contents. It is not a production build or publication helper."
+  }
+}
