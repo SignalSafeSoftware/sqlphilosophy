@@ -15,7 +15,7 @@ Run the shared checker suite with branch coverage, requiring 100%, before the So
 
 ```sh
 python3 -m venv "$RUNNER_TEMP/sonar-policy"
-"$RUNNER_TEMP/sonar-policy/bin/python" -m pip install --require-hashes -r .codex/skills/sonar-code-audit/requirements.txt
+"$RUNNER_TEMP/sonar-policy/bin/python" -m pip install --only-binary :all: --require-hashes -r .codex/skills/sonar-code-audit/requirements.txt
 "$RUNNER_TEMP/sonar-policy/bin/python" -m coverage run --rcfile=/dev/null --branch --source=.codex/skills/sonar-code-audit/scripts --omit='*/test_verify_sonar.py' -m unittest discover -s .codex/skills/sonar-code-audit/scripts -p test_verify_sonar.py
 "$RUNNER_TEMP/sonar-policy/bin/python" -m coverage report --rcfile=/dev/null --fail-under=100
 "$RUNNER_TEMP/sonar-policy/bin/python" -m coverage xml --rcfile=/dev/null -o coverage/sonar-policy.xml

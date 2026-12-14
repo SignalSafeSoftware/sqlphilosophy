@@ -101,8 +101,8 @@ class InventoryTests(unittest.TestCase):
             (-verifier.MAX_AGE - timedelta(microseconds=1), "older than seven"),
             (verifier.FUTURE_TOLERANCE + timedelta(microseconds=1), "future"),
         ):
+            self.observed["observedAt"] = (NOW + offset).isoformat()
             with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, error):
-                self.observed["observedAt"] = (NOW + offset).isoformat()
                 self.verify()
 
     def test_configuration_only_skips_age_but_not_future(self) -> None:
@@ -129,9 +129,10 @@ class InventoryTests(unittest.TestCase):
                 self.observed["observedAt"] = value
                 self.verify()
         self.observed["observedAt"] = NOW.isoformat()
+        naive_clock = NOW.replace(tzinfo=None)
         with self.assertRaisesRegex(ValueError, "clock"):
             verifier.validate_inventory(
-                self.expected, self.observed, NOW.replace(tzinfo=None), REPOSITORY
+                self.expected, self.observed, naive_clock, REPOSITORY
             )
 
     def test_inventory_schema_and_provenance_fail_closed(self) -> None:
@@ -145,9 +146,9 @@ class InventoryTests(unittest.TestCase):
             ("observer", ""),
             ("unknown", True),
         ):
+            changed = copy.deepcopy(self.observed)
+            changed[key] = value
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                changed = copy.deepcopy(self.observed)
-                changed[key] = value
                 self.verify(changed)
         changed = copy.deepcopy(self.observed)
         del changed["complete"]
@@ -227,10 +228,10 @@ class InventoryTests(unittest.TestCase):
             ("id", ""),
             ("unknown", True),
         ):
+            row = observation(publisher())
+            row[field] = value
+            self.observed["publishers"] = [row]
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
-                row = observation(publisher())
-                row[field] = value
-                self.observed["publishers"] = [row]
                 self.verify()
         row = observation(publisher())
         del row["permissions"]
@@ -264,13 +265,13 @@ class InventoryTests(unittest.TestCase):
             "https://pypi.org/manage/project/signalsafe-tree-spec/settings/publishing/\n   ",
             "https://pypi.org/manage/project/signalsafe-tree-spec/settings/publishing/\nProject only",
         ):
+            row = observation(publisher())
+            row["evidence"] = value
+            self.observed["publishers"] = [row]
             with (
                 self.subTest(value_type=type(value).__name__),
                 self.assertRaises(ValueError),
             ):
-                row = observation(publisher())
-                row["evidence"] = value
-                self.observed["publishers"] = [row]
                 self.verify()
 
     def test_text_bounds_and_control_characters(self) -> None:
@@ -413,10 +414,11 @@ class CommandTests(unittest.TestCase):
             verifier.load_json("/outside-checkout/publishers.json")
 
     def test_direct_cli_entry_point(self) -> None:
+        script = str(Path(verifier.__file__))
         with (
-            patch.object(sys, "argv", [str(Path(verifier.__file__)), *self.arguments]),
+            patch.object(sys, "argv", [script, *self.arguments]),
             redirect_stdout(io.StringIO()),
             self.assertRaises(SystemExit) as error,
         ):
-            runpy.run_path(str(Path(verifier.__file__)), run_name="__main__")
+            runpy.run_path(script, run_name="__main__")
         self.assertEqual(error.exception.code, 0)

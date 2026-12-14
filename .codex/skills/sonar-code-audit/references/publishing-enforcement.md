@@ -66,7 +66,9 @@ the workflow happens to contain.
 Use `.codex/skills/sonar-code-audit/scripts/verify_publishing.py` in the ordinary
 required producer and in the unprivileged publishing source gate. Parse YAML
 structure with the declared hash-pinned parser, preserving GitHub's `on` key and
-rejecting duplicate keys. Inspect every workflow for publication entrypoints;
+rejecting duplicate keys. Install policy dependencies as hash-pinned binary
+distributions with `--only-binary :all:`; there is no source-build fallback in
+these reader jobs. Inspect every workflow for publication entrypoints;
 do not search only for the literal string `npm publish`. Trace reusable callers,
 JavaScript process invocations and repository-owned publish helpers. Unknown or
 opaque publication mechanisms require explicit support and tests before use.

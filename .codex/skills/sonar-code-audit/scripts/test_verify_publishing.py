@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import yaml
+from ruamel.yaml import YAML
 
 import verify_publishing as checker
 
@@ -32,6 +32,14 @@ GATED = (
     "needs.publishing-policy.result == 'success' && "
     "needs.publishing-inventory.result == 'success' && startsWith(github.ref, 'refs/tags/v')"
 )
+
+
+def dump_workflow(workflow: dict[str, object]) -> str:
+    output = io.StringIO()
+    parser = YAML(typ="safe", pure=True)
+    parser.default_flow_style = False
+    parser.dump(workflow, output)
+    return output.getvalue()
 
 
 def source_steps(package: bool = True) -> list[dict[str, object]]:
@@ -139,7 +147,7 @@ class Fixture:
         directory = self.root / ".github/workflows"
         directory.mkdir(parents=True, exist_ok=True)
         for name, workflow in self.workflows.items():
-            (directory / name).write_text(yaml.safe_dump(workflow, sort_keys=False))
+            (directory / name).write_text(dump_workflow(workflow))
         (self.root / "package.json").write_text('{"name":"@signalsafe/example"}')
         (self.root / "pyproject.toml").write_text('[project]\nname = "example"\n')
         path = self.root / ".github/publishing-policy.json"
@@ -597,8 +605,9 @@ class SourcePolicyTests(unittest.TestCase):
             ),
             patch("sys.stderr", io.StringIO()),
         ):
+            script = str(Path(checker.__file__))
             with self.assertRaises(SystemExit) as caught:
-                runpy.run_path(str(Path(checker.__file__)), run_name="__main__")
+                runpy.run_path(script, run_name="__main__")
         self.assertEqual(caught.exception.code, 1)
 
     def test_publisher_registry_target_is_canonical(self) -> None:
@@ -875,7 +884,7 @@ class SourcePolicyTests(unittest.TestCase):
                 self.fixture.replace_job(job, name="checks")
                 # Write only the workflow so the deliberately selected script is retained.
                 (self.fixture.root / ".github/workflows/ci.yml").write_text(
-                    yaml.safe_dump(self.fixture.workflows["ci.yml"])
+                    dump_workflow(self.fixture.workflows["ci.yml"])
                 )
                 self.assertEqual(
                     checker.verify(self.fixture.root, path, REPOSITORY)["status"], "passed"
@@ -1047,6 +1056,39 @@ class SourcePolicyTests(unittest.TestCase):
         self.assert_invalid("cannot include publishers")
         self.fixture.replace_rules(nonPublishingOidcJobs={"ci.yml": ["helper"]})
         self.assert_invalid("registered publishing workflow")
+
+    def test_yaml_base_scalars_and_nested_duplicate_rejection(self) -> None:
+        self.fixture.write()
+        workflow = self.fixture.root / ".github/workflows/ci.yml"
+        workflow.write_text("on: push\nvalues: [true, false, null, 42, 1.0, on]\n")
+        loaded = checker.read_workflows(self.fixture.root)["ci.yml"]
+        self.assertEqual(
+            loaded, {"on": "push", "values": ["true", "false", "null", "42", "1.0", "on"]}
+        )
+        workflow.write_text(
+            "on: push\njobs:\n  checks:\n    permissions: read\n    permissions: write\n"
+        )
+        self.assertRaisesRegex(
+            checker.PolicyError,
+            "duplicate YAML mapping key",
+            checker.read_workflows,
+            self.fixture.root,
+        )
+        # A failed document must not contaminate the parser for the next read.
+        workflow.write_text("on: push\njobs: {}\n")
+        self.assertEqual(checker.read_workflows(self.fixture.root)["ci.yml"]["on"], "push")
+
+    def test_malformed_yaml_returns_a_failed_cli_result(self) -> None:
+        policy = self.fixture.write()
+        (self.fixture.root / ".github/workflows/ci.yml").write_text("on: [push\njobs: {}\n")
+        error = io.StringIO()
+        result = checker.main(
+            ["--root", str(self.fixture.root), "--policy", str(policy), "--repository", REPOSITORY],
+            out=io.StringIO(),
+            err=error,
+        )
+        self.assertEqual(result, 1)
+        self.assertIn("Publishing source policy failed", error.getvalue())
 
     def test_boolean_gate_dominance(self) -> None:
         predicate = "needs.policy.result == 'success'"

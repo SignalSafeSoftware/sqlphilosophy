@@ -14,14 +14,14 @@ import shlex
 import subprocess
 import sys
 import tomllib
-from collections.abc import Hashable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-import yaml
-from yaml.nodes import MappingNode
-from yaml.tokens import AliasToken
+from ruamel.yaml import YAML
+from ruamel.yaml.constructor import DuplicateKeyError
+from ruamel.yaml.error import YAMLError
+from ruamel.yaml.tokens import AliasToken
 
 from verify_sonar import repository_file
 
@@ -79,20 +79,6 @@ def unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-class StrictLoader(yaml.BaseLoader):
-    """Safe scalar loader preserving `on` and rejecting duplicate mappings."""
-
-    def construct_mapping(self, node: MappingNode, deep: bool = False) -> dict[Hashable, object]:
-        pairs = [
-            (
-                string(self.construct_object(key, deep=deep), "YAML key"),
-                self.construct_object(value, deep=deep),
-            )
-            for key, value in node.value
-        ]
-        return {key: value for key, value in unique_pairs(pairs).items()}
-
-
 def read_document(root: Path, path: str) -> str:
     with repository_file(root, path) as stream:
         value = stream.read(MAX_DOCUMENT_BYTES + 1)
@@ -115,11 +101,16 @@ def read_workflows(root: Path) -> dict[str, dict[str, object]]:
         if path.suffix in {".yml", ".yaml"}:
             require(not path.is_symlink(), f"workflow cannot be a symlink: {path.name}")
             contents = read_document(root, str(path.relative_to(root)))
+            parser = YAML(typ="base", pure=True)
+            parser.allow_duplicate_keys = False
             require(
-                not any(isinstance(token, AliasToken) for token in yaml.scan(contents)),
+                not any(isinstance(token, AliasToken) for token in parser.scan(contents)),
                 "YAML aliases are unsupported",
             )
-            loaded: object = yaml.load(contents, Loader=StrictLoader)
+            try:
+                loaded: object = parser.load(contents)
+            except DuplicateKeyError as exc:
+                raise PolicyError(f"{path.name}: duplicate YAML mapping key") from exc
             result[path.name] = mapping(loaded, path.name)
     require(bool(result), "no workflows found")
     return result
@@ -960,7 +951,7 @@ def main(
     args = parser.parse_args(argv)
     try:
         result = verify(args.root, args.policy, args.repository)
-    except (OSError, ValueError, yaml.YAMLError, RecursionError) as exc:
+    except (OSError, ValueError, YAMLError, RecursionError) as exc:
         print(f"Publishing source policy failed: {exc}", file=err)
         return 1
     print(json.dumps(result, sort_keys=True), file=out)
