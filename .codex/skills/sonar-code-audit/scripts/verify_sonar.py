@@ -293,6 +293,7 @@ def child_directory(parent: int, name: str, create: bool) -> int:
         try:
             os.mkdir(name, mode=0o700, dir_fd=parent)
         except FileExistsError:
+            # Reuse an existing directory; the guarded open below still validates it.
             pass
     return os.open(name, directory_flags(), dir_fd=parent)
 
@@ -303,6 +304,7 @@ def repository_parent(root: Path, value: str, create: bool = False) -> Iterator[
     parts = Path(relative).parts
     if not parts:
         raise VerificationError("A report path must identify a file within the checkout")
+    # Each callback captures its descriptor, including when traversal or the body fails.
     with ExitStack() as resources:
         parent = os.open(root, directory_flags())
         resources.callback(os.close, parent)

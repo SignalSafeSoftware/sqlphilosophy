@@ -973,6 +973,48 @@ class CommandLine(RepositoryFixture):
 
 
 class BoundedPaths(RepositoryFixture):
+    def test_directory_descriptors_close_on_success_and_every_exception_path(self):
+        (self.root / "nested" / "inner").mkdir(parents=True)
+        original_open = os.open
+        failure = RuntimeError("body failed")
+
+        def fail_inside_parent():
+            with verifier.repository_parent(self.root, "nested/inner/report.json"):
+                raise failure
+
+        for outcome in ("success", "body-error", "traversal-error"):
+            opened = []
+
+            def tracking_open(*args, **kwargs):
+                descriptor = original_open(*args, **kwargs)
+                opened.append(descriptor)
+                return descriptor
+
+            with (
+                self.subTest(outcome=outcome),
+                patch("os.open", side_effect=tracking_open),
+            ):
+                if outcome == "traversal-error":
+                    with (
+                        self.assertRaises(FileNotFoundError),
+                        verifier.repository_parent(self.root, "nested/missing/report.json"),
+                    ):
+                        pass
+                elif outcome == "body-error":
+                    with self.assertRaisesRegex(RuntimeError, "body failed"):
+                        fail_inside_parent()
+                else:
+                    with verifier.repository_parent(self.root, "nested/inner/report.json") as (
+                        fd,
+                        name,
+                    ):
+                        self.assertEqual(name, "report.json")
+                        self.assertEqual(fd, opened[-1])
+            self.assertGreaterEqual(len(opened), 2)
+            for descriptor in opened:
+                with self.assertRaises(OSError):
+                    os.fstat(descriptor)
+
     def test_lexical_escape_is_rejected_before_any_filesystem_lookup(self):
         with patch("os.open") as opening:
             with self.assertRaisesRegex(verifier.VerificationError, "outside the checkout"):
