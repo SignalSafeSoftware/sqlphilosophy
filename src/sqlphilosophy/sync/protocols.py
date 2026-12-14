@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from sqlphilosophy.sync.repository import BaseRepository
@@ -14,22 +14,19 @@ from sqlalchemy.orm import DeclarativeBase, Session
 from sqlphilosophy.sync.query import StatementQueryBuilder
 from sqlphilosophy.types import IdList, PrimaryKey, RowMapping, RowValue, SqlFilter
 
-T = TypeVar("T", bound=DeclarativeBase)
-R = TypeVar("R", bound="BaseRepository[Any, Any]")
-
 
 class RepositoryFactory(RepositoryFactoryProtocol, Protocol):
     """Sync session-scoped factory for statement builders and entity repositories."""
 
-    def create_statement(self, model: type[T]) -> StatementQueryBuilder[T]:
+    def create_statement[T: DeclarativeBase](self, model: type[T]) -> StatementQueryBuilder[T]:
         """Return a fluent read builder for ``model``."""
         ...
 
-    def get_repository(self, repo_class: type[R]) -> R:
+    def get_repository[R: "BaseRepository[Any, Any]"](self, repo_class: type[R]) -> R:
         """Return a cached typed entity repository."""
         ...
 
-    def repository(self, model: type[T]) -> BaseRepositoryProtocol[T, RepositoryFactory]:
+    def repository[T: DeclarativeBase](self, model: type[T]) -> BaseRepositoryProtocol[T, RepositoryFactory]:
         """Return generic CRUD helpers for ``model`` (``BaseRepository``)."""
         ...
 

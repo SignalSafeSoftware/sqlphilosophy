@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from sqlphilosophy.aio.repository import AsyncBaseRepository
@@ -15,22 +15,19 @@ from sqlalchemy.orm import DeclarativeBase
 from sqlphilosophy.aio.query import AsyncStatementQueryBuilder
 from sqlphilosophy.types import IdList, PrimaryKey, RowMapping, RowValue, SqlFilter
 
-T = TypeVar("T", bound=DeclarativeBase)
-R = TypeVar("R", bound="AsyncBaseRepository[Any, Any]")
-
 
 class AsyncRepositoryFactory(RepositoryFactoryProtocol, Protocol):
     """Async session-scoped factory for statement builders and entity repositories."""
 
-    def create_statement(self, model: type[T]) -> AsyncStatementQueryBuilder[T]:
+    def create_statement[T: DeclarativeBase](self, model: type[T]) -> AsyncStatementQueryBuilder[T]:
         """Return a fluent async read builder for ``model``."""
         ...
 
-    def get_repository(self, repo_class: type[R]) -> R:
+    def get_repository[R: "AsyncBaseRepository[Any, Any]"](self, repo_class: type[R]) -> R:
         """Return a cached typed entity repository."""
         ...
 
-    def repository(self, model: type[T]) -> AsyncBaseRepositoryProtocol[T, AsyncRepositoryFactory]:
+    def repository[T: DeclarativeBase](self, model: type[T]) -> AsyncBaseRepositoryProtocol[T, AsyncRepositoryFactory]:
         """Return generic CRUD helpers for ``model`` (``AsyncBaseRepository``)."""
         ...
 
