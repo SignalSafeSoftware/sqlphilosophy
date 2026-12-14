@@ -23,4 +23,10 @@ or safe disposition; Accepted genuine risk remains incomplete. Explicitly report
 risks and unavailable verification. Preserve stronger existing gates and run the
 owning package's required checks. A skill instruction or passing gate does not
 establish that the actual findings were reviewed.
+
+Enforce the shared OIDC publication policy in required CI and every eligible
+publication path. Reject token fallbacks and unexpected/wildcard/obsolete trusted
+publishers. Publishing requires a complete reviewed registry inventory no older
+than seven days; recorded evidence is not a live registry query. Keep archived
+and RuleAtlas repositories excluded and preserve stronger package requirements.
 <!-- shared-sonar-policy:end -->

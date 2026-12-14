@@ -1,6 +1,6 @@
 ---
 name: sonar-code-audit
-description: Audit and remediate SonarCloud, SonarQube and SonarLint findings, dependency risks and coverage gaps; enforce complete inventories and 100% eligible owned-code coverage before package completion or merge. Use for Sonar reviews and package verification required by repository instructions.
+description: Audit and remediate SonarCloud, SonarQube and SonarLint findings, dependency risks and coverage gaps; enforce complete inventories and 100% eligible owned-code coverage before package completion or merge. Enforce OIDC publication and complete, fresh trusted-publisher inventories. Use for Sonar reviews and package verification required by repository instructions.
 metadata: { short-description: Enforce complete Sonar verification }
 ---
 
@@ -21,6 +21,22 @@ A passing quality gate establishes only its configured conditions. It does not e
 ## Reconcile repository and provider scope
 
 Build an explicit repository-to-Sonar-project manifest before a multi-package pass. Compare the actual repository inventory with all accessible organization projects, including renamed keys, nested/companion packages and provider-only projects. Resolve unmatched projects rather than assuming a local directory list is exhaustive. Record the actual Git default branch and the provider main branch separately; they must agree for completion. Carry explicit user exclusions through discovery, edits, CI and final reporting. Never mutate an excluded repository/project or silently import a deferred project.
+
+## OIDC publication and publisher inventory
+
+For eligible ecosystem packages, require OIDC-only npm/PyPI publishing and exact
+reviewed package/repository/caller-workflow identities. Keep archived and RuleAtlas
+repositories excluded. Run the shared source-policy verifier in required CI and
+on every publishing path; no token/password fallback or skipped-gate bypass.
+
+Read [publishing enforcement](references/publishing-enforcement.md) for source
+contracts, supported registry access, complete observation and CI integration.
+Ordinary CI checks recorded configuration; publication also requires a complete
+maintainer-reviewed inventory observed within **seven days**. Reject extra,
+obsolete or wildcard grants and fail on incomplete/unknown evidence. A reviewed
+snapshot is not a live registry query, and publication provenance cannot establish
+that unused grants are absent. Preserve the explicitly recorded npm no-environment
+bindings without describing them as environment-restricted; PyPI requires `pypi`.
 
 ## Coverage completion standard
 

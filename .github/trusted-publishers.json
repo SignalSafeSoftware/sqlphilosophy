@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "repository": "SignalSafeSoftware/sqlphilosophy",
+  "observedAt": "2026-12-14T18:40:40.115Z",
+  "source": "authenticated-registry-management-ui",
+  "observer": "Codex review of authenticated maintainer UI",
+  "complete": true,
+  "publishers": [
+    {
+      "registry": "pypi",
+      "package": "sqlphilosophy",
+      "owner": "SignalSafeSoftware",
+      "repository": "sqlphilosophy",
+      "workflow": "ci.yml",
+      "environment": "pypi",
+      "permissions": [
+        "upload"
+      ],
+      "id": "13390dac-02ac-4058-a861-48e1419c3c8b",
+      "evidence": "https://pypi.org/manage/project/sqlphilosophy/settings/publishing/\n\n            \nOpenID Connect publishers associated with sqlphilosophy            \n            \n              \n                Publisher\n                Details\n                \n              \n            \n            \n  \n    GitHub\n    \n      \n          Repository: SignalSafeSoftware/sqlphilosophy\n          \n          Workflow: ci.yml\n          \n          Environment name:\n            pypi\n      \n    \n    \n      Remove\n    \n  \n    \n            \n          "
+    }
+  ]
+}
