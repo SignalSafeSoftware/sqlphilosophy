@@ -322,9 +322,9 @@ def invocation(
     repository: str | None = None,
 ) -> None:
     """Validate every matching invocation before accepting the required command."""
-    matched = [
-        invocation_step(step, script, required, forbidden, repository) for step in steps(job)
-    ]
+    matched: list[bool] = []
+    for step in steps(job):
+        matched.append(invocation_step(step, script, required, forbidden, repository))
     require(any(matched), f"missing direct {script} verification")
 
 
