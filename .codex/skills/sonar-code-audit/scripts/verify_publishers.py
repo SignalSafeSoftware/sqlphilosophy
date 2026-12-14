@@ -151,6 +151,16 @@ def environment_value(value: object, registry: str) -> str | None:
     return environment
 
 
+def permissions_value(value: object, registry: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise InventoryError("Publisher permissions must be a nonempty list")
+    actions = [text(item, "permission") for item in value]
+    supported = NPM_PERMISSIONS if registry == "npm" else frozenset({"upload"})
+    if len(set(actions)) != len(actions) or not set(actions).issubset(supported):
+        raise InventoryError("Invalid or duplicate publisher permissions")
+    return tuple(sorted(actions))
+
+
 def publisher(
     value: object, repository: str, observed: bool
 ) -> tuple[Binding, str | None]:
@@ -174,13 +184,7 @@ def publisher(
     if not WORKFLOW.fullmatch(workflow):
         raise InventoryError("Publisher workflow must be an exact workflow filename")
     environment = environment_value(data["environment"], registry)
-    permissions = data["permissions"]
-    if not isinstance(permissions, list) or not permissions:
-        raise InventoryError("Publisher permissions must be a nonempty list")
-    actions = [text(item, "permission") for item in permissions]
-    supported = NPM_PERMISSIONS if registry == "npm" else frozenset({"upload"})
-    if len(set(actions)) != len(actions) or not set(actions).issubset(supported):
-        raise InventoryError("Invalid or duplicate publisher permissions")
+    permissions = permissions_value(data["permissions"], registry)
     binding = (
         registry,
         package,
@@ -188,7 +192,7 @@ def publisher(
         repository_name,
         workflow,
         environment,
-        tuple(sorted(actions)),
+        permissions,
     )
     publisher_id = text(data["id"], "publisher id") if "id" in data else None
     if observed:

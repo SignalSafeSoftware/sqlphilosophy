@@ -223,6 +223,7 @@ class InventoryTests(unittest.TestCase):
             ("environment", "production"),
             ("permissions", []),
             ("permissions", "upload"),
+            ("permissions", [None]),
             ("permissions", ["admin"]),
             ("permissions", ["upload", "upload"]),
             ("id", ""),

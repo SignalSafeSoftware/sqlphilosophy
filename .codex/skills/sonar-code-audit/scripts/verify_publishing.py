@@ -27,13 +27,17 @@ from verify_sonar import repository_file
 
 PYPA_ACTION = "pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086"
 SCRIPTS_PATH = ".codex/skills/sonar-code-audit/scripts/"
+INVENTORY_VERIFIER = "verify_publishers.py"
+SOURCE_VERIFIER = "verify_publishing.py"
+LOCAL_WORKFLOWS_PREFIX = "./.github/workflows/"
+SECRETS_ATTRIBUTE = "secrets."
+NPM_REGISTRY_URL = "https://registry.npmjs.org"
+SCRIPT_SUFFIXES = (".sh", ".js", ".mjs", ".py")
 NPM_SHELL = re.compile(r"\bnpm\s+publish\b")
 NPM_ARRAY = re.compile(r"[\"']npm[\"']\s*,\s*\[\s*[\"']publish[\"']")
 MAX_DOCUMENT_BYTES = 1024 * 1024
-NAMED_CREDENTIAL = re.compile(
-    r"NPM_TOKEN|NODE_AUTH_TOKEN|PYPI_TOKEN|TWINE_[A-Za-z_]+", re.IGNORECASE
-)
-NPM_REGISTRIES = {"https://registry.npmjs.org", "https://registry.npmjs.org/"}
+NAMED_CREDENTIAL = re.compile(r"NPM_TOKEN|NODE_AUTH_TOKEN|PYPI_TOKEN|TWINE_[a-z_]+", re.IGNORECASE)
+NPM_REGISTRIES = {NPM_REGISTRY_URL, f"{NPM_REGISTRY_URL}/"}
 TOKEN_FALLBACK = re.compile(
     r"NPM_TOKEN|NODE_AUTH_TOKEN|PYPI_TOKEN|TWINE_PASSWORD|TWINE_USERNAME|_authToken|_auth\s*=|\bpassword\b",
     re.IGNORECASE,
@@ -221,6 +225,95 @@ def require_gates(job: dict[str, object], gates: list[str], label: str) -> None:
     )
 
 
+def check_verification_options(words: list[str], repository: str | None) -> None:
+    for option, expected in {
+        "--policy": ".github/publishing-policy.json",
+        "--inventory": ".github/trusted-publishers.json",
+        "--root": ".",
+    }.items():
+        if option in words:
+            index = words.index(option)
+            require(
+                words.count(option) == 1
+                and index + 1 < len(words)
+                and words[index + 1] == expected,
+                "verification must use exact checkout paths",
+            )
+    index = words.index("--repository") if "--repository" in words else -1
+    require(
+        index >= 0 and words.count("--repository") == 1 and index + 1 < len(words),
+        "verification requires one repository identity",
+    )
+    identity = words[index + 1]
+    require(
+        identity == "${{ github.repository }}"
+        or identity == repository
+        or (
+            repository is None
+            and bool(re.fullmatch(r"SignalSafeSoftware/[A-Za-z0-9_.-]+", identity))
+        ),
+        "verification repository identity mismatch",
+    )
+
+
+def check_invocation_command(
+    step: dict[str, object],
+    line: str,
+    words: list[str],
+    script: str,
+    required: set[str],
+    forbidden: set[str],
+    repository: str | None,
+) -> None:
+    require(
+        len(str(step.get("run", "")).strip().splitlines()) == 1,
+        "verification must be an entire direct command step",
+    )
+    require(
+        step.get("shell", "bash") == "bash",
+        "verification requires the default fail-fast bash shell",
+    )
+    require(
+        Path(words[0]).name in {"python", "python3"},
+        "verification requires direct Python invocation",
+    )
+    require(
+        "if" not in step and str(step.get("continue-on-error", "false")).lower() == "false",
+        "verification step cannot skip or ignore failures",
+    )
+    require(
+        not re.search(r"[|;&]", line) and SECRETS_ATTRIBUTE not in json.dumps(step),
+        "verification step cannot bypass failures or use credentials",
+    )
+    require(
+        required <= set(words) and not (forbidden & set(words)),
+        f"{script}: missing required or forbidden CLI options",
+    )
+    check_verification_options(words, repository)
+    require(
+        not re.search(r"(?:^|\n)\s*set\s+\+e\b", str(step.get("run", ""))),
+        "verification step cannot disable fail-fast",
+    )
+
+
+def invocation_step(
+    step: dict[str, object],
+    script: str,
+    required: set[str],
+    forbidden: set[str],
+    repository: str | None,
+) -> bool:
+    for line in str(step.get("run", "")).splitlines():
+        if SCRIPTS_PATH + script not in line:
+            continue
+        words = shlex.split(line, comments=True)
+        if len(words) < 2 or words[1] != SCRIPTS_PATH + script:
+            continue
+        check_invocation_command(step, line, words, script, required, forbidden, repository)
+        return True
+    return False
+
+
 def invocation(
     job: dict[str, object],
     script: str,
@@ -228,73 +321,11 @@ def invocation(
     forbidden: set[str],
     repository: str | None = None,
 ) -> None:
-    """Require a direct checked invocation, not an echoed command or ignored result."""
-    found = False
-    for step in steps(job):
-        for line in str(step.get("run", "")).splitlines():
-            if SCRIPTS_PATH + script not in line:
-                continue
-            words = shlex.split(line, comments=True)
-            if len(words) < 2 or words[1] != SCRIPTS_PATH + script:
-                continue
-            require(
-                len(str(step.get("run", "")).strip().splitlines()) == 1,
-                "verification must be an entire direct command step",
-            )
-            require(
-                step.get("shell", "bash") == "bash",
-                "verification requires the default fail-fast bash shell",
-            )
-            require(
-                Path(words[0]).name in {"python", "python3"},
-                "verification requires direct Python invocation",
-            )
-            require(
-                "if" not in step and str(step.get("continue-on-error", "false")).lower() == "false",
-                "verification step cannot skip or ignore failures",
-            )
-            require(
-                not re.search(r"[|;&]", line) and "secrets." not in json.dumps(step),
-                "verification step cannot bypass failures or use credentials",
-            )
-            require(
-                required <= set(words) and not (forbidden & set(words)),
-                f"{script}: missing required or forbidden CLI options",
-            )
-            for option, expected in {
-                "--policy": ".github/publishing-policy.json",
-                "--inventory": ".github/trusted-publishers.json",
-                "--root": ".",
-            }.items():
-                if option in words:
-                    index = words.index(option)
-                    require(
-                        words.count(option) == 1
-                        and index + 1 < len(words)
-                        and words[index + 1] == expected,
-                        "verification must use exact checkout paths",
-                    )
-            index = words.index("--repository") if "--repository" in words else -1
-            require(
-                index >= 0 and words.count("--repository") == 1 and index + 1 < len(words),
-                "verification requires one repository identity",
-            )
-            identity = words[index + 1]
-            require(
-                identity == "${{ github.repository }}"
-                or identity == repository
-                or (
-                    repository is None
-                    and bool(re.fullmatch(r"SignalSafeSoftware/[A-Za-z0-9_.-]+", identity))
-                ),
-                "verification repository identity mismatch",
-            )
-            require(
-                not re.search(r"(?:^|\n)\s*set\s+\+e\b", str(step.get("run", ""))),
-                "verification step cannot disable fail-fast",
-            )
-            found = True
-    require(found, f"missing direct {script} verification")
+    """Validate every matching invocation before accepting the required command."""
+    matched = [
+        invocation_step(step, script, required, forbidden, repository) for step in steps(job)
+    ]
+    require(any(matched), f"missing direct {script} verification")
 
 
 def check_invocations(
@@ -307,19 +338,17 @@ def check_invocations(
     if inventory:
         invocation(
             job,
-            "verify_publishers.py",
+            INVENTORY_VERIFIER,
             {"--policy", "--repository", "--inventory"},
             {"--configuration-only"},
             repository,
         )
     else:
-        invocation(
-            job, "verify_publishing.py", {"--policy", "--repository", "--root"}, set(), repository
-        )
+        invocation(job, SOURCE_VERIFIER, {"--policy", "--repository", "--root"}, set(), repository)
         if package:
             invocation(
                 job,
-                "verify_publishers.py",
+                INVENTORY_VERIFIER,
                 {"--policy", "--repository", "--configuration-only"},
                 set(),
                 repository,
@@ -348,7 +377,7 @@ def check_gate(
         {"job": job, "env": workflow.get("env"), "defaults": workflow.get("defaults")}
     )
     require(
-        "secrets." not in encoded and "secrets[" not in encoded,
+        SECRETS_ATTRIBUTE not in encoded and "secrets[" not in encoded,
         f"{label}: credentials are forbidden",
     )
     for step in steps(job):
@@ -384,6 +413,16 @@ def dry_run_directories(root: Path, publishers: list[Publisher]) -> set[str]:
                 )
                 directories.add(str(Path(publisher.manifest).parent))
     return directories
+
+
+def has_publishing_wrapper(command: str) -> bool:
+    """Classify complete path tokens in one pass; exemptions apply per token."""
+    return any(
+        "publish" in token
+        and token.endswith(SCRIPT_SUFFIXES)
+        and token.rsplit("/", 1)[-1] not in {INVENTORY_VERIFIER, SOURCE_VERIFIER}
+        for token in re.findall(r"[\w./-]+", command)
+    )
 
 
 def classify(
@@ -422,11 +461,7 @@ def classify(
             f"{label}: opaque or unsupported publishing command",
         )
         require(
-            not (
-                re.search(r"[\w./-]*publish[\w./-]*\.(?:sh|m?js|py)\b", command)
-                and "verify_publishers.py" not in command
-                and "verify_publishing.py" not in command
-            ),
+            not has_publishing_wrapper(command),
             f"{label}: opaque or unsupported publishing wrapper",
         )
         suspicious = re.search(r"\b(?:publish|upload)\b", command, re.IGNORECASE)
@@ -449,6 +484,34 @@ def check_shell(job: dict[str, object], workflow: dict[str, object]) -> None:
         require(run.get("shell", "bash") == "bash", "custom default shell is unsupported")
 
 
+def node_version(
+    step: dict[str, object], job: dict[str, object], workflow: dict[str, object]
+) -> str:
+    version = str(mapping(step.get("with", {}), "setup-node options").get("node-version", ""))
+    reference = re.fullmatch(r"\$\{\{\s*env\.([A-Za-z_]\w*)\s*}}", version)
+    if reference:
+        environment = {
+            **mapping(workflow.get("env", {}), "workflow environment"),
+            **mapping(job.get("env", {}), "job environment"),
+            **mapping(step.get("env", {}), "step environment"),
+        }
+        version = str(environment.get(reference.group(1), ""))
+    return version
+
+
+def supported_npm_install(command: str) -> bool | None:
+    """Distinguish unrelated commands from attempted supported npm installations."""
+    if not re.match(r"^\s*npm\s+install\s+--global\b", command):
+        return None
+    words = shlex.split(command, comments=True)
+    if words[:3] != ["npm", "install", "--global"]:
+        return None
+    version = re.fullmatch(r"npm@(\d+)\.(\d+)\.(\d+)", words[3]) if len(words) > 3 else None
+    return len(command.strip().splitlines()) == 1 and bool(
+        version and tuple(int(part) for part in version.groups()) >= (11, 5, 1)
+    )
+
+
 def check_toolchain(job: dict[str, object], workflow: dict[str, object] | None = None) -> None:
     node_ready = False
     npm_ready = False
@@ -456,34 +519,11 @@ def check_toolchain(job: dict[str, object], workflow: dict[str, object] | None =
         command = str(step.get("run", ""))
         safe = "if" not in step and str(step.get("continue-on-error", "false")).lower() == "false"
         if str(step.get("uses", "")).startswith("actions/setup-node@"):
-            version = str(
-                mapping(step.get("with", {}), "setup-node options").get("node-version", "")
-            )
-            reference = re.fullmatch(r"\$\{\{\s*env\.([A-Za-z_]\w*)\s*}}", version)
-            if reference:
-                environment = {
-                    **mapping((workflow or {}).get("env", {}), "workflow environment"),
-                    **mapping(job.get("env", {}), "job environment"),
-                    **mapping(step.get("env", {}), "step environment"),
-                }
-                version = str(environment.get(reference.group(1), ""))
+            version = node_version(step, job, workflow or {})
             node_ready = safe and bool(re.fullmatch(r"(?:2[4-9]|[3-9]\d)(?:\.\d+){0,2}", version))
-        words = (
-            shlex.split(command, comments=True)
-            if re.match(r"^\s*npm\s+install\s+--global\b", command)
-            else []
-        )
-        if words[:3] == ["npm", "install", "--global"]:
-            version_match = (
-                re.fullmatch(r"npm@(\d+)\.(\d+)\.(\d+)", words[3]) if len(words) > 3 else None
-            )
-            npm_ready = (
-                safe
-                and len(command.strip().splitlines()) == 1
-                and bool(
-                    version_match and tuple(int(p) for p in version_match.groups()) >= (11, 5, 1)
-                )
-            )
+        installed = supported_npm_install(command)
+        if installed is not None:
+            npm_ready = safe and installed
         if NPM_SHELL.search(command) or NPM_ARRAY.search(command):
             require(
                 node_ready, "npm publisher: explicit supported Node>=24 required before publish"
@@ -500,7 +540,7 @@ def check_publish_config(data: dict[str, object]) -> None:
         set(config) <= {"access", "registry", "tag", "provenance"},
         "unsupported publishConfig field; credentials are forbidden",
     )
-    registry = config.get("registry", "https://registry.npmjs.org")
+    registry = config.get("registry", NPM_REGISTRY_URL)
     require(
         isinstance(registry, str) and registry in NPM_REGISTRIES,
         "publishConfig registry must be canonical npm",
@@ -521,8 +561,6 @@ def check_npmrc(root: Path) -> None:
         result = subprocess.run(
             [
                 "git",
-                "-C",
-                str(root),
                 "ls-files",
                 "--cached",
                 "--others",
@@ -532,6 +570,7 @@ def check_npmrc(root: Path) -> None:
                 ".npmrc",
                 "**/.npmrc",
             ],
+            cwd=root,
             capture_output=True,
             text=True,
             check=True,
@@ -569,7 +608,7 @@ def check_manifest(root: Path, publisher: Publisher) -> None:
 
 
 def check_registry(job: dict[str, object], workflow: dict[str, object]) -> None:
-    canonical = "https://registry.npmjs.org"
+    canonical = NPM_REGISTRY_URL
     for environment in [
         workflow.get("env", {}),
         job.get("env", {}),
@@ -624,7 +663,7 @@ def check_publisher(job: dict[str, object], workflow: dict[str, object], registr
                 {"job": job, "env": workflow.get("env"), "defaults": workflow.get("defaults")}
             )
         )
-        and "secrets." not in json.dumps(job)
+        and SECRETS_ATTRIBUTE not in json.dumps(job)
         and "secrets[" not in json.dumps(job),
         "publisher credential/password fallback forbidden",
     )
@@ -713,7 +752,7 @@ def check_callers(
         for name, raw in jobs(workflow).items():
             job = mapping(raw, "job")
             uses = str(job.get("uses", ""))
-            if uses.removeprefix("./.github/workflows/") not in reusable:
+            if uses.removeprefix(LOCAL_WORKFLOWS_PREFIX) not in reusable:
                 continue
             publish = mapping(job.get("with", {}), "workflow inputs").get("publish", "false")
             if publish == "false":
@@ -801,7 +840,7 @@ def check_reusable(publisher: Publisher, workflows: dict[str, dict[str, object]]
     if publisher.caller:
         caller_job = job_at(workflows, *publisher.caller)
         require(
-            caller_job.get("uses") == "./.github/workflows/" + publisher.workflow,
+            caller_job.get("uses") == LOCAL_WORKFLOWS_PREFIX + publisher.workflow,
             "publishing caller targets the wrong reusable workflow",
         )
         require(publisher.registry == "npm", "PyPI requires a direct top-level publisher")
@@ -911,8 +950,8 @@ def check_oidc_scope(workflows: dict[str, dict[str, object]], contract: Workflow
             if "uses" in job:
                 target = str(job["uses"])
                 require(
-                    target.startswith("./.github/workflows/")
-                    and target.removeprefix("./.github/workflows/") in workflows,
+                    target.startswith(LOCAL_WORKFLOWS_PREFIX)
+                    and target.removeprefix(LOCAL_WORKFLOWS_PREFIX) in workflows,
                     "OIDC reusable callers require an inspected local workflow",
                 )
             elif (filename, name) not in publishing:

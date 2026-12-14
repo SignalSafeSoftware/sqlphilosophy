@@ -1090,6 +1090,100 @@ class SourcePolicyTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertIn("Publishing source policy failed", error.getvalue())
 
+    def test_npmrc_enumeration_uses_fixed_arguments_and_checkout_cwd(self) -> None:
+        output = subprocess.CompletedProcess(["git"], 0, stdout="", stderr="")
+        with patch("verify_publishing.subprocess.run", return_value=output) as run:
+            checker.check_npmrc(self.fixture.root)
+        run.assert_called_once_with(
+            [
+                "git",
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                ".npmrc",
+                "**/.npmrc",
+            ],
+            cwd=self.fixture.root,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+
+    def test_wrapper_exemptions_apply_per_path_token(self) -> None:
+        self.assertFalse(checker.has_publishing_wrapper(SOURCE + " && " + INVENTORY))
+        for script in [
+            "scripts/publish.sh",
+            "scripts/publish_tools.mjs",
+            "scripts/publish.js",
+            "tools/publishing/helpers/run.py",
+        ]:
+            with self.subTest(script=script):
+                command = SOURCE + " && node " + script
+                self.assertTrue(checker.has_publishing_wrapper(command))
+                self.assertRaisesRegex(
+                    checker.PolicyError,
+                    "publishing wrapper",
+                    checker.classify,
+                    {"steps": [{"run": command}]},
+                )
+        self.assertFalse(checker.has_publishing_wrapper("node scripts/Publish.py"))
+        self.assertFalse(
+            checker.has_publishing_wrapper("cat README.publish.md scripts/publish.pyc")
+        )
+
+    def test_named_credential_class_preserves_case_insensitive_names(self) -> None:
+        for name in ["TWINE_PASSWORD", "twine_password", "TwInE_Client_CERT", "NPM_TOKEN"]:
+            with self.subTest(name=name):
+                self.assertIsNotNone(checker.NAMED_CREDENTIAL.fullmatch(name))
+        self.assertIsNone(checker.NAMED_CREDENTIAL.search("DATABASE_PASSWORD"))
+        self.assertIsNone(checker.NAMED_CREDENTIAL.fullmatch("TWINE_123"))
+
+    def test_all_verification_steps_and_toolchain_replacements_are_checked(self) -> None:
+        self.assertRaisesRegex(
+            checker.PolicyError,
+            "exact checkout paths",
+            checker.invocation,
+            {"steps": [{"run": SOURCE}, {"run": SOURCE.replace("--root .", "--root other")}]},
+            "verify_publishing.py",
+            {"--root", "--policy", "--repository"},
+            set(),
+            REPOSITORY,
+        )
+        original = checker.steps(npm_job())
+        replaced = [
+            original[0],
+            original[1],
+            {"run": "npm install --global npm@11.5.0"},
+            original[2],
+        ]
+        self.assertRaisesRegex(
+            checker.PolicyError,
+            "pinned OIDC-capable npm",
+            checker.check_toolchain,
+            {"steps": replaced},
+        )
+
+    def test_npm_global_install_flag_requires_an_exact_token(self) -> None:
+        original = self.fixture.job()
+        baseline = checker.steps(original)
+        for flag in ["--global=false", "--global-something"]:
+            with self.subTest(flag=flag):
+                command = f"npm install {flag} npm@11.21.2 --ignore-scripts"
+                self.assertIsNone(checker.supported_npm_install(command))
+                self.fixture.replace_job(
+                    {**original, "steps": [baseline[0], {"run": command}, baseline[2]]}
+                )
+                self.assert_invalid("pinned OIDC-capable npm")
+                # Unrelated installs cannot replace or erase an already verified global upgrade.
+                self.fixture.replace_job(
+                    {**original, "steps": [baseline[0], baseline[1], {"run": command}, baseline[2]]}
+                )
+                self.assertEqual(self.fixture.verify()["status"], "passed")
+
     def test_boolean_gate_dominance(self) -> None:
         predicate = "needs.policy.result == 'success'"
         for expression in [
