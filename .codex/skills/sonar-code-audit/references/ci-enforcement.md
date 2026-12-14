@@ -15,7 +15,7 @@ Run the shared checker suite with branch coverage, requiring 100%, before the So
 
 ```sh
 python3 -m venv "$RUNNER_TEMP/sonar-policy"
-"$RUNNER_TEMP/sonar-policy/bin/python" -m pip install --require-hashes -r .codex/skills/sonar-code-audit/requirements.txt
+"$RUNNER_TEMP/sonar-policy/bin/python" -m pip install --only-binary :all: --require-hashes -r .codex/skills/sonar-code-audit/requirements.txt
 "$RUNNER_TEMP/sonar-policy/bin/python" -m coverage run --rcfile=/dev/null --branch --source=.codex/skills/sonar-code-audit/scripts --omit='*/test_verify_sonar.py' -m unittest discover -s .codex/skills/sonar-code-audit/scripts -p test_verify_sonar.py
 "$RUNNER_TEMP/sonar-policy/bin/python" -m coverage report --rcfile=/dev/null --fail-under=100
 "$RUNNER_TEMP/sonar-policy/bin/python" -m coverage xml --rcfile=/dev/null -o coverage/sonar-policy.xml
@@ -92,3 +92,13 @@ The separate SCA host requires authentication even for public projects. Detailed
 risks use the authorized reader when configured, otherwise the existing analysis
 credential; anonymous metric access never substitutes for this inventory. Both
 hosts are fixed vendor destinations and authenticated redirects are rejected.
+
+## Publication-policy integration
+
+OIDC source and trusted-publisher inventory checks supplement these requirements.
+Read [publishing enforcement](publishing-enforcement.md) when changing publication
+workflows or expected/observed publisher contracts. Keep every shared executable
+checker in the same native branch100 report and Sonar production inventory; run
+all `test_verify_*.py` harnesses and classify those harnesses as tests. The full
+registry freshness gate is required on publication paths; configuration-only
+validation cannot establish a current registry inventory.

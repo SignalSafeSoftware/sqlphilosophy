@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "repository": "SignalSafeSoftware/sqlphilosophy",
+  "publishers": [
+    {
+      "registry": "pypi",
+      "package": "sqlphilosophy",
+      "owner": "SignalSafeSoftware",
+      "repository": "sqlphilosophy",
+      "workflow": "ci.yml",
+      "environment": "pypi",
+      "permissions": [
+        "upload"
+      ]
+    }
+  ],
+  "workflowPolicy": {
+    "sourceGateJob": "publishing-policy",
+    "inventoryGateJob": "publishing-inventory",
+    "workflows": [
+      "ci.yml"
+    ],
+    "publishers": [
+      {
+        "registry": "pypi",
+        "package": "sqlphilosophy",
+        "manifest": "pyproject.toml",
+        "workflow": "ci.yml",
+        "job": "publish"
+      }
+    ],
+    "completionJobs": {
+      "ci.yml": [
+        "checks"
+      ]
+    },
+    "nonPublishingOidcJobs": {}
+  }
+}
