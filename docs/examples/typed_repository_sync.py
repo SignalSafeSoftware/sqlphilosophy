@@ -8,7 +8,7 @@ Run from the repo root::
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Protocol, TypeVar, cast
+from typing import Any, Protocol, cast
 
 from sqlalchemy import ForeignKey, Numeric, String, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
@@ -19,10 +19,9 @@ from sqlphilosophy.sync.protocols import RepositoryFactory
 from sqlphilosophy.sync.query import SqlAlchemyStatementBuilder, StatementQueryBuilder
 from sqlphilosophy.sync.registry import RepositoryRegistry
 from sqlphilosophy.sync.repository import BaseRepository
-from sqlphilosophy.types import PrimaryKey, RowMapping
+from sqlphilosophy.types import PrimaryKey, RowMapping, RowValue
 
-T = TypeVar("T", bound=DeclarativeBase)
-U = TypeVar("U", bound='BaseRepository[T, "AppRepositoryFactory"]')  # type: ignore[valid-type]
+EXAMPLE_EMAIL = "alice@acme.com"
 
 
 class Base(DeclarativeBase):
@@ -120,7 +119,7 @@ class OrderRepository(BaseRepository[Order, "AppRepositoryFactory"]):
         super().__init__(Order, session, factory)
 
     def count_for_user(self, user_id: PrimaryKey, *, status: str | None = None) -> int:
-        filters: dict[str, object] = {"user_id": user_id}
+        filters: dict[str, RowValue] = {"user_id": user_id}
         if status is not None:
             filters["status"] = status
         return self.count(**filters)
@@ -172,10 +171,10 @@ class SessionRepositoryFactory:
         self._registry = RepositoryRegistry[AppRepositoryFactory]()
         self._registry.register(User, lambda current_session, factory: UserRepository(current_session, factory))
 
-    def create_statement(self, model: type[T]) -> StatementQueryBuilder[T]:
+    def create_statement[T: DeclarativeBase](self, model: type[T]) -> StatementQueryBuilder[T]:
         return SqlAlchemyStatementBuilder(self._session, model)
 
-    def get_repository(self, repo_class: type[U]) -> U:
+    def get_repository[U: BaseRepository[Any, AppRepositoryFactory]](self, repo_class: type[U]) -> U:
         cached = self._repositories.get(repo_class)
         if cached is None:
             constructor = cast(
@@ -186,7 +185,7 @@ class SessionRepositoryFactory:
             self._repositories[repo_class] = cached
         return cast(U, cached)
 
-    def repository(self, model: type[T]) -> BaseRepository[T, AppRepositoryFactory]:
+    def repository[T: DeclarativeBase](self, model: type[T]) -> BaseRepository[T, AppRepositoryFactory]:
         return self._registry.repository(model, self._session, cast(AppRepositoryFactory, self))
 
     def companies(self) -> CompanyRepository:
@@ -215,7 +214,7 @@ def main() -> None:
         users = factory.users()
         alice = users.create(
             username="alice",
-            email="alice@acme.com",
+            email=EXAMPLE_EMAIL,
             is_active=True,
             company_id=acme.id,
         )
@@ -233,7 +232,7 @@ def main() -> None:
         session.commit()
 
         assert users.get_by_username("alice") is not None
-        assert users.get_by_email("alice@acme.com") is not None
+        assert users.get_by_email(EXAMPLE_EMAIL) is not None
         assert users.get_active_by_email("bob@abc.com") is None
         assert len(users.active_users()) == 1
         assert [row["username"] for row in users.all_status_rows()] == ["alice", "bob"]
@@ -256,7 +255,7 @@ def main() -> None:
         assert generic_users.count(is_active=True) == 1
 
         other_users = generic_users.for_repo(UserRepository)
-        assert other_users.get_by_email("alice@acme.com") is not None
+        assert other_users.get_by_email(EXAMPLE_EMAIL) is not None
 
         company_from_users = other_users.for_repo(CompanyRepository)
         assert company_from_users.get_by_slug("acme-comp") is not None
