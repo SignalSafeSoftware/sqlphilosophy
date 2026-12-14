@@ -33,6 +33,23 @@ For a PR replace `--branch` with `--pull-request "$PR_NUMBER"`; get the default 
 
 The verifier reads the scanner task/exact analysis gate, before/after provider revision metadata, all active code pages including Accepted, raw coverage counters, explicit hotspot review status and overall/new SCA counts. It also paginates the unfiltered detailed dependency-risk inventory, rejecting Open, Confirmed and Accepted risks even when summary metrics are zero. Safe and Fixed records remain in the report for review. Unknown statuses, unavailable endpoints, malformed pages and incomplete pagination fail verification. Final qualification includes the actual merged Git default revision and fresh provider main analysis.
 
+For PR scope only, when Sonar omits all four new-code coverage counters and
+`new_coverage`, the verifier may report `newCodeCoverageEvidence` with basis
+`complete-overall-coverage` and state `covered-by-complete-overall-evidence`.
+It requires explicit integral overall line/condition counters, a positive line
+denominator, both uncovered counts zero, overall coverage exactly 100, and the
+current successful nonempty native inventory produced internally by
+`coverage_inventory`. Sonar's [coverage metric definitions](https://docs.sonarsource.com/sonarqube-cloud/managing-your-projects/metric-definitions.md#coverage)
+define new-code coverage over new or updated code within the overall covered
+scope: zero overall misses therefore proves that subset covered. This does not
+establish a new-code denominator or percentage, nor make new code not applicable.
+Raw `measures` stays unchanged; the separate record leaves those values unknown.
+Any present new coverage record keeps the existing numeric validation path;
+malformed present records, partial evidence, branch omissions, incomplete native
+ownership or incomplete overall evidence fail. Exact task/analysis, scope/revision
+and before/after stability checks and all issue, hotspot, SCA and gate checks
+remain required. No CLI flag or external witness can enable this proof.
+
 The detailed inventory uses the vendor's [SCA API](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-dependencyservice-v1-4), `https://api.sonarcloud.io/sca/issues-releases`, with explicit project and branch/PR keys. This endpoint is documented as unstable; schema changes must fail closed and be reconciled against vendor documentation and observed responses. Never send credentials to a documentation site's mock server. Read every status and severity without production-only filters; the summary metric does not document whether Accepted records are included.
 
 ## Bounded report I/O and credentials

@@ -903,6 +903,262 @@ class ProviderReports(unittest.TestCase):
             )
 
 
+class CompleteOverallCoverage(RepositoryFixture):
+    def setUp(self):
+        super().setUp()
+        self.provider = ProviderReports()
+        self.provider.revision = self.revision
+        self.inventory = verifier.coverage_inventory(self.root, self.policy)
+
+    def responses(self, pr=True):
+        rows = self.provider.responses(pr)
+        values = {
+            key: value for key, value in complete().items() if key not in verifier.NEW_COVERAGE
+        }
+        values.update({"lines_to_cover": "13676", "conditions_to_cover": "5235"})
+        rows[4]["component"]["measures"] = [
+            {"metric": key, "value": value} for key, value in values.items()
+        ]
+        return rows
+
+    def collect(self, rows, pr=True, inventory=True):
+        client = verifier.Client("unit-test")
+        with patch.object(client, "read", side_effect=rows):
+            return verifier.collect(
+                client,
+                "example",
+                {"pullRequest": "42"} if pr else {"branch": "main"},
+                "task-1",
+                self.revision,
+                "main",
+                native_inventory=self.inventory if inventory else None,
+            )
+
+    def test_complete_overall_pr_evidence_preserves_raw_unknowns(self):
+        rows = self.responses()
+        raw = dict(verifier.measures_by_key(rows[4]))
+        result = self.collect(rows)
+        self.assertEqual(result["failures"], [])
+        self.assertEqual(result["measures"], raw)
+        self.assertTrue(set(verifier.NEW_COVERAGE).isdisjoint(result["measures"]))
+        self.assertEqual(result["analysisId"], "analysis-1")
+        self.assertEqual(result["revisionEvidence"]["commit"]["sha"], self.revision)
+        self.assertEqual(
+            result["newCodeCoverageEvidence"],
+            {
+                "state": "covered-by-complete-overall-evidence",
+                "basis": "complete-overall-coverage",
+                "rawNewCoverageMetrics": "absent",
+                "rawNewDenominators": "unknown",
+                "rawNewCoveragePercentage": "unknown",
+                "nativeEligibleFileCount": len(self.inventory["eligibleFiles"]),
+            },
+        )
+        rows = self.responses()
+        for item in rows[4]["component"]["measures"]:
+            if item["metric"] == "conditions_to_cover":
+                item["value"] = "0"
+        self.assertEqual(self.collect(rows)["failures"], [])
+        numeric = self.collect(self.provider.responses(True))
+        self.assertEqual(numeric["failures"], [])
+        self.assertNotIn("newCodeCoverageEvidence", numeric)
+
+    def test_duplicate_raw_overall_measures_fail_regardless_of_value_order(self):
+        for key in (*verifier.COVERAGE, "coverage"):
+            for invalid in (None, 100, "invalid"):
+                for first in (True, False):
+                    rows = self.responses()
+                    records = rows[4]["component"]["measures"]
+                    duplicate = {"metric": key, "value": invalid}
+                    records.insert(0 if first else len(records), duplicate)
+                    with (
+                        self.subTest(key=key, invalid=invalid, first=first),
+                        self.assertRaisesRegex(verifier.VerificationError, "Duplicate measure"),
+                    ):
+                        self.collect(rows)
+        with self.assertRaisesRegex(verifier.VerificationError, "Duplicate measure"):
+            verifier.measures_by_key(
+                {"component": {"measures": [{"metric": "unavailable"}, {"metric": "unavailable"}]}}
+            )
+
+    def test_every_partial_new_coverage_response_stays_on_strict_numeric_path(self):
+        for mask in range(1, 1 << len(verifier.NEW_COVERAGE)):
+            rows = self.responses()
+            for index, key in enumerate(verifier.NEW_COVERAGE):
+                if mask & (1 << index):
+                    rows[4]["component"]["measures"].append(
+                        {"metric": key, "value": complete()[key]}
+                    )
+            if mask == (1 << len(verifier.NEW_COVERAGE)) - 1:
+                self.assertEqual(self.collect(rows)["failures"], [])
+            else:
+                with self.subTest(mask=mask), self.assertRaises(verifier.VerificationError):
+                    self.collect(rows)
+
+    def test_present_invalid_new_records_cannot_be_discarded_as_absent(self):
+        for key in verifier.NEW_COVERAGE:
+            for fields in (
+                {},
+                {"value": None},
+                {"value": 0},
+                {"period": {}},
+                {"periods": [{}, {}]},
+                {"value": ""},
+                {"value": "invalid"},
+            ):
+                rows = self.responses()
+                rows[4]["component"]["measures"].append({"metric": key, **fields})
+                with (
+                    self.subTest(key=key, fields=fields),
+                    self.assertRaises(verifier.VerificationError),
+                ):
+                    self.collect(rows)
+
+    def test_branch_and_absent_or_invalid_native_inventory_never_supply_proof(self):
+        rows = self.responses(False)
+        with self.assertRaises(verifier.VerificationError):
+            self.collect(rows, pr=False)
+        rows = self.responses()
+        with self.assertRaises(verifier.VerificationError):
+            self.collect(rows, inventory=False)
+        values = verifier.measures_by_key(self.responses()[4])
+        for inventory in (
+            {},
+            {"eligibleFiles": "source.py"},
+            {"eligibleFiles": []},
+            {"eligibleFiles": [None]},
+            {"eligibleFiles": [""]},
+            {"eligibleFiles": ["source.py", "source.py"]},
+            {"eligibleFiles": ["source.py"]},
+            {"eligibleFiles": ["source.py"], "reportedFiles": "source.py"},
+            {"eligibleFiles": ["source.py"], "reportedFiles": []},
+        ):
+            with self.subTest(inventory=inventory), self.assertRaises(verifier.VerificationError):
+                verifier.policy_failures(
+                    values, [], [], scope={"pullRequest": "42"}, native_inventory=inventory
+                )
+
+    def test_missing_bad_or_rounded_overall_evidence_never_qualifies(self):
+        for key in (*verifier.COVERAGE, "coverage"):
+            for value in (None, "invalid", "NaN", "-1"):
+                rows = self.responses()
+                records = rows[4]["component"]["measures"]
+                rows[4]["component"]["measures"] = [
+                    item for item in records if item["metric"] != key
+                ]
+                if value is not None:
+                    rows[4]["component"]["measures"].append({"metric": key, "value": value})
+                with (
+                    self.subTest(key=key, value=value),
+                    self.assertRaises(verifier.VerificationError),
+                ):
+                    self.collect(rows)
+        for key, value in (
+            ("uncovered_lines", "1"),
+            ("uncovered_conditions", "1"),
+            ("lines_to_cover", "0"),
+            ("coverage", "99.99"),
+        ):
+            rows = self.responses()
+            for item in rows[4]["component"]["measures"]:
+                if item["metric"] == key:
+                    item["value"] = value
+            with self.subTest(key=key), self.assertRaises(verifier.VerificationError):
+                self.collect(rows)
+
+    def test_alternate_proof_keeps_all_finding_and_gate_failures(self):
+        variants = []
+        rows = self.responses()
+        rows[3] = {
+            "issues": [{"key": "accepted-code", "status": "ACCEPTED"}],
+            "paging": {"total": 1},
+        }
+        variants.append(rows)
+        for key in (
+            "sca_count_any_issue",
+            "new_sca_count_any_issue",
+            "security_hotspots",
+            "new_security_hotspots",
+        ):
+            rows = self.responses()
+            records = rows[4]["component"]["measures"]
+            for item in records:
+                if item["metric"] == key:
+                    item["value"] = "1"
+            if key.endswith("security_hotspots"):
+                records.append({"metric": key + "_reviewed", "value": "0"})
+            variants.append(rows)
+        for status in ("OPEN", "CONFIRM", "ACCEPT"):
+            rows = self.responses()
+            rows[-2] = dependency_page([{"key": "risk", "status": status}])
+            variants.append(rows)
+        rows = self.responses()
+        rows[2]["projectStatus"]["status"] = "ERROR"
+        variants.append(rows)
+        for rows in variants:
+            with self.subTest(rows=rows):
+                self.assertTrue(self.collect(rows)["failures"])
+
+    def test_alternate_proof_still_rejects_stale_identity_and_task(self):
+        for position in (0, -1):
+            rows = self.responses()
+            rows[position]["pullRequests"][0]["commit"] = {"sha": "b" * 40}
+            with self.subTest(position=position), self.assertRaises(verifier.VerificationError):
+                self.collect(rows)
+        rows = self.responses()
+        rows[-1]["pullRequests"][0]["analysisDate"] = "changed"
+        with self.assertRaisesRegex(verifier.VerificationError, "scope changed"):
+            self.collect(rows)
+        rows = self.responses()
+        rows[1]["task"]["componentKey"] = "wrong-project"
+        with self.assertRaises(verifier.VerificationError):
+            self.collect(rows)
+
+    def test_main_passes_only_its_current_validated_inventory(self):
+        self.write(
+            ".scannerwork/report-task.txt",
+            "serverUrl=https://sonarcloud.io\nprojectKey=example\nceTaskId=task-1\ndashboardUrl=https://sonarcloud.io/dashboard?id=example&pullRequest=42\n",
+        )
+        client = verifier.Client("unit-test")
+        arguments = [
+            "verify_sonar.py",
+            "--project",
+            "example",
+            "--pull-request",
+            "42",
+            "--revision",
+            self.revision,
+            "--default-branch",
+            "main",
+            "--output",
+            "overall.json",
+        ]
+        previous = Path.cwd()
+        try:
+            os.chdir(self.root)
+            with (
+                patch.object(sys, "argv", arguments),
+                patch.object(verifier, "credential_clients", return_value=(client, client)),
+                patch.object(client, "read", side_effect=self.responses()) as reading,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(verifier.main(), 0)
+                result = json.loads((self.root / "overall.json").read_text())
+                self.assertEqual(result["coverageInventory"], self.inventory)
+                self.assertEqual(
+                    result["newCodeCoverageEvidence"]["basis"], "complete-overall-coverage"
+                )
+                self.write("coverage/lcov.info", "SF:src/main.ts\nDA:1,0\nend_of_record\n")
+                reading.reset_mock()
+                self.assertEqual(verifier.main(), 1)
+                reading.assert_not_called()
+                result = json.loads((self.root / "overall.json").read_text())
+                self.assertEqual(result["state"], "unknown-or-invalid")
+                self.assertNotIn("newCodeCoverageEvidence", result)
+        finally:
+            os.chdir(previous)
+
+
 class CommandLine(RepositoryFixture):
     def call(self, arguments=None, token=True, failures=None, main_function=None):
         argv = [
