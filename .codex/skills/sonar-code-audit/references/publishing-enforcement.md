@@ -63,6 +63,13 @@ changes to the expected identities as authority
 changes requiring review, rather than regenerating expectations from whatever
 the workflow happens to contain.
 
+Run the source-policy CLI from the repository root with `--root .` and
+`--policy .github/publishing-policy.json`. The CLI rejects alternate roots and
+policy paths before filesystem access and reads from its current working
+directory using the fixed policy path. This prevents caller-supplied CLI paths
+from selecting an external checkout. Repository-contained document reads also
+retain their descriptor-based symlink and traversal protections.
+
 Use `.codex/skills/sonar-code-audit/scripts/verify_publishing.py` in the ordinary
 required producer and in the unprivileged publishing source gate. Parse YAML
 structure with the declared hash-pinned parser, preserving GitHub's `on` key and

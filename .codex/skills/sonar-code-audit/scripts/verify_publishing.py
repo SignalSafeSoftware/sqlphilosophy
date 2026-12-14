@@ -27,6 +27,7 @@ from verify_sonar import repository_file
 
 PYPA_ACTION = "pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086"
 SCRIPTS_PATH = ".codex/skills/sonar-code-audit/scripts/"
+POLICY_FILE = Path(".github/publishing-policy.json")
 INVENTORY_VERIFIER = "verify_publishers.py"
 SOURCE_VERIFIER = "verify_publishing.py"
 LOCAL_WORKFLOWS_PREFIX = "./.github/workflows/"
@@ -227,7 +228,7 @@ def require_gates(job: dict[str, object], gates: list[str], label: str) -> None:
 
 def check_verification_options(words: list[str], repository: str | None) -> None:
     for option, expected in {
-        "--policy": ".github/publishing-policy.json",
+        "--policy": str(POLICY_FILE),
         "--inventory": ".github/trusted-publishers.json",
         "--root": ".",
     }.items():
@@ -983,13 +984,21 @@ def verify(root: Path, policy_path: Path, repository: str) -> dict[str, object]:
 def main(
     argv: list[str] | None = None, *, out: TextIO = sys.stdout, err: TextIO = sys.stderr
 ) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Run from the repository root with --root . --policy .github/publishing-policy.json.",
+    )
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--repository", required=True)
     args = parser.parse_args(argv)
     try:
-        result = verify(args.root, args.policy, args.repository)
+        require(args.root == Path("."), "Run from the repository root and pass --root .")
+        require(
+            args.policy == POLICY_FILE,
+            f"Run from the repository root and pass --policy {POLICY_FILE}",
+        )
+        result = verify(Path.cwd(), POLICY_FILE, args.repository)
     except (OSError, ValueError, YAMLError, RecursionError) as exc:
         print(f"Publishing source policy failed: {exc}", file=err)
         return 1

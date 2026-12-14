@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from pathlib import Path
 from unittest.mock import patch
 
@@ -178,21 +179,21 @@ class SourcePolicyTests(unittest.TestCase):
         result = self.fixture.verify()
         self.assertEqual(result["publishersChecked"], 1)
         out, err = io.StringIO(), io.StringIO()
-        self.assertEqual(
-            checker.main(
+        self.fixture.write()
+        with chdir(self.fixture.root):
+            cli_result = checker.main(
                 [
                     "--root",
-                    str(self.fixture.root),
+                    ".",
                     "--policy",
-                    str(self.fixture.write()),
+                    ".github/publishing-policy.json",
                     "--repository",
                     REPOSITORY,
                 ],
                 out=out,
                 err=err,
-            ),
-            0,
-        )
+            )
+        self.assertEqual(cli_result, 0)
         self.assertEqual(json.loads(out.getvalue())["scope"], "source-only")
         self.assertEqual(err.getvalue(), "")
         with patch.object(checker, "verify", side_effect=OSError("unreadable")):
@@ -202,7 +203,7 @@ class SourcePolicyTests(unittest.TestCase):
                         "--root",
                         ".",
                         "--policy",
-                        "missing",
+                        ".github/publishing-policy.json",
                         "--repository",
                         REPOSITORY,
                     ],
@@ -1079,14 +1080,22 @@ class SourcePolicyTests(unittest.TestCase):
         self.assertEqual(checker.read_workflows(self.fixture.root)["ci.yml"]["on"], "push")
 
     def test_malformed_yaml_returns_a_failed_cli_result(self) -> None:
-        policy = self.fixture.write()
+        self.fixture.write()
         (self.fixture.root / ".github/workflows/ci.yml").write_text("on: [push\njobs: {}\n")
         error = io.StringIO()
-        result = checker.main(
-            ["--root", str(self.fixture.root), "--policy", str(policy), "--repository", REPOSITORY],
-            out=io.StringIO(),
-            err=error,
-        )
+        with chdir(self.fixture.root):
+            result = checker.main(
+                [
+                    "--root",
+                    ".",
+                    "--policy",
+                    ".github/publishing-policy.json",
+                    "--repository",
+                    REPOSITORY,
+                ],
+                out=io.StringIO(),
+                err=error,
+            )
         self.assertEqual(result, 1)
         self.assertIn("Publishing source policy failed", error.getvalue())
 
@@ -1183,6 +1192,99 @@ class SourcePolicyTests(unittest.TestCase):
                     {**original, "steps": [baseline[0], baseline[1], {"run": command}, baseline[2]]}
                 )
                 self.assertEqual(self.fixture.verify()["status"], "passed")
+
+    def test_cli_passes_only_trusted_cwd_and_the_fixed_policy(self) -> None:
+        with (
+            chdir(self.fixture.root),
+            patch.object(checker, "verify", return_value={"status": "passed"}) as verify,
+        ):
+            trusted_cwd = Path.cwd()
+            result = checker.main(
+                [
+                    "--root",
+                    ".",
+                    "--policy",
+                    ".github/publishing-policy.json",
+                    "--repository",
+                    REPOSITORY,
+                ],
+                out=io.StringIO(),
+                err=io.StringIO(),
+            )
+        self.assertEqual(result, 0)
+        verify.assert_called_once_with(
+            trusted_cwd, Path(".github/publishing-policy.json"), REPOSITORY
+        )
+        self.assertTrue(trusted_cwd.is_absolute())
+        self.assertIs(verify.call_args.args[1], checker.POLICY_FILE)
+
+    def test_cli_rejects_external_and_symlink_roots_before_io(self) -> None:
+        link = self.fixture.root / "checkout-link"
+        link.symlink_to(self.fixture.root, target_is_directory=True)
+        for root in [
+            "..",
+            "../external",
+            str(self.fixture.root),
+            str(self.fixture.root / "external"),
+            str(link),
+            "checkout-link",
+        ]:
+            with (
+                self.subTest(root=root),
+                patch.object(checker, "verify") as verify,
+                patch(
+                    "verify_publishing.Path.cwd",
+                    side_effect=AssertionError(
+                        "Rejected roots must not reach filesystem operations"
+                    ),
+                ),
+            ):
+                error = io.StringIO()
+                result = checker.main(
+                    [
+                        "--root",
+                        root,
+                        "--policy",
+                        ".github/publishing-policy.json",
+                        "--repository",
+                        REPOSITORY,
+                    ],
+                    out=io.StringIO(),
+                    err=error,
+                )
+                self.assertEqual(result, 1)
+                self.assertIn("Run from the repository root", error.getvalue())
+                verify.assert_not_called()
+
+    def test_cli_rejects_nonfixed_policy_paths_before_io(self) -> None:
+        policy = self.fixture.write()
+        (policy.parent / "policy-link.json").symlink_to(policy)
+        for candidate in [
+            str(policy),
+            "../publishing-policy.json",
+            "/outside/policy.json",
+            ".github/other.json",
+            ".github/policy-link.json",
+        ]:
+            with (
+                self.subTest(policy=candidate),
+                patch.object(checker, "verify") as verify,
+                patch(
+                    "verify_publishing.Path.cwd",
+                    side_effect=AssertionError(
+                        "Rejected policy paths must not reach filesystem operations"
+                    ),
+                ),
+            ):
+                error = io.StringIO()
+                result = checker.main(
+                    ["--root", ".", "--policy", candidate, "--repository", REPOSITORY],
+                    out=io.StringIO(),
+                    err=error,
+                )
+                self.assertEqual(result, 1)
+                self.assertIn("--policy .github/publishing-policy.json", error.getvalue())
+                verify.assert_not_called()
 
     def test_boolean_gate_dominance(self) -> None:
         predicate = "needs.policy.result == 'success'"
