@@ -63,6 +63,8 @@ Cover vulnerability, malicious-package and prohibited-license findings where the
 
 Cross-check applicable GitHub dependency alerts/review, npm/Python advisory scans and container reports. Record severity thresholds, scope filters and disabled checks. A high-only gate, PR-diff review or successful install does not inventory all current dependency risks. Tool disagreement requires investigation rather than choosing whichever result passes.
 
+Audit the declared minimum and supported peer/runtime cohorts as well as the owning lockfile. A safe locked version does not repair a manifest range or advertised compatibility lane that still permits a vulnerable version. Migrate affected declarations, callers and real consumer matrices together; audit each resolved cohort and preserve normal artifact provenance.
+
 ## Remediate the owning cause
 
 Trace a finding before changing code. Preserve contracts, authorization, transaction boundaries, typing, runtime/tooling separation and package ownership. Follow the repository's compatibility, regression, release and deprecated-code guidance.

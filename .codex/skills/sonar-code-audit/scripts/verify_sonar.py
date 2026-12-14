@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import IO, Any, TextIO
 
 HOST = "https://sonarcloud.io"
+SCA_ENDPOINT = "sca/issues-releases"
+SCA_HOST = "https://api.sonarcloud.io"
 GENERATED_BY = "signalsafe-sonar-verifier"
 FORMAT_VERSION = 1
 COVERAGE = ("lines_to_cover", "uncovered_lines", "conditions_to_cover", "uncovered_conditions")
@@ -207,6 +209,17 @@ def inventory_page(
     return batch, current_total
 
 
+def dependency_failures(risks: list[dict[str, Any]]) -> list[str]:
+    active = 0
+    for risk in risks:
+        status = risk.get("status")
+        if status not in ("OPEN", "CONFIRM", "ACCEPT", "SAFE", "FIXED"):
+            raise VerificationError("Unknown dependency risk status")
+        if status in ("OPEN", "CONFIRM", "ACCEPT"):
+            active += 1
+    return [f"{active} Open/Confirmed/Accepted dependency risks"] if active else []
+
+
 def inventory_keys(batch: list[dict[str, Any]], seen: set[str]) -> None:
     for item in batch:
         key = item.get("key")
@@ -239,8 +252,9 @@ class Client:
         headers = {}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
+        base = SCA_HOST + "/" if endpoint == SCA_ENDPOINT else HOST + "/api/"
         request = urllib.request.Request(
-            HOST + "/api/" + endpoint + "?" + urllib.parse.urlencode(query),
+            base + endpoint + "?" + urllib.parse.urlencode(query),
             headers=headers,
         )
         try:
@@ -262,7 +276,21 @@ class Client:
         if endpoint == "issues/search":
             filters["organization"] = "signalsafesoftware"
         for page in range(1, 101):
-            data = self.read(endpoint, {**filters, "ps": "500", "p": str(page)})
+            paging = (
+                {"pageSize": "500", "pageIndex": str(page)}
+                if endpoint == SCA_ENDPOINT
+                else {"ps": "500", "p": str(page)}
+            )
+            data = self.read(endpoint, {**filters, **paging})
+            if endpoint == SCA_ENDPOINT:
+                metadata = data.get("page")
+                if (
+                    not isinstance(metadata, dict)
+                    or metadata.get("pageIndex") != page
+                    or metadata.get("pageSize") != 500
+                ):
+                    raise VerificationError("Invalid dependency inventory pagination")
+                data = {**data, "paging": metadata}
             batch, total = inventory_page(data, field, total)
             inventory_keys(batch, seen)
             items.extend(batch)
@@ -741,6 +769,13 @@ def collect(
     )
     values = measures_by_key(measures)
     failures = policy_failures(values, issues, gate["conditions"])
+    # Public metrics permit anonymous reads; the separate SCA service requires authentication.
+    risk_reader = client if provider.token is None else provider
+    risk_scope = {
+        "pullRequestKey" if "pullRequest" in scope else "branchKey": next(iter(scope.values()))
+    }
+    risks = risk_reader.pages(SCA_ENDPOINT, "issuesReleases", {"projectKey": project, **risk_scope})
+    failures.extend(dependency_failures(risks))
     if gate.get("status") != "OK":
         failures.append("Exact-analysis quality gate is not OK")
     after = revision_evidence(provider, project, scope, revision)
@@ -758,12 +793,13 @@ def collect(
         "qualityGate": gate,
         "measures": values,
         "issues": issues,
+        "dependencyRisks": risks,
         "revisionEvidence": after,
         "failures": failures,
         "inventoryEvidence": {
             "code": "paginated active statuses including Accepted",
             "hotspots": "explicit count and review measures",
-            "dependencies": "explicit overall/new all-risk counts; nonzero requires dedicated risk review",
+            "dependencies": "explicit overall/new counts and paginated unfiltered risk statuses including Accepted",
         },
         "queriedAt": datetime.datetime.now(datetime.UTC).isoformat(),
     }

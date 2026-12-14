@@ -36,6 +36,75 @@ def complete() -> dict[str, str]:
     return values
 
 
+def dependency_page(records=None, index=1, total=None):
+    records = [] if records is None else records
+    return {
+        "issuesReleases": records,
+        "page": {
+            "pageIndex": index,
+            "pageSize": 500,
+            "total": len(records) if total is None else total,
+        },
+    }
+
+
+class DependencyInventory(unittest.TestCase):
+    def test_every_active_status_fails_even_with_zero_summary_counts(self):
+        self.assertEqual(verifier.dependency_failures([]), [])
+        self.assertEqual(
+            verifier.dependency_failures([{"status": "FIXED"}, {"status": "SAFE"}]), []
+        )
+        for status in ("OPEN", "CONFIRM", "ACCEPT"):
+            self.assertTrue(verifier.dependency_failures([{"status": status}]))
+        for status in (None, "NEW_UNKNOWN_STATUS", []):
+            with self.assertRaises(verifier.VerificationError):
+                verifier.dependency_failures([{"status": status}])
+
+    def test_vendor_sca_destination_and_credentials_are_fixed(self):
+        client = verifier.Client("unit-sca-reader")
+        with patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO(b"{}")) as opening:
+            client.read(verifier.SCA_ENDPOINT, {"projectKey": "example"})
+        request = opening.call_args.args[0]
+        self.assertEqual(
+            request.full_url, "https://api.sonarcloud.io/sca/issues-releases?projectKey=example"
+        )
+        self.assertEqual(request.get_header("Authorization"), "Bearer unit-sca-reader")
+
+    def test_all_statuses_and_pages_are_read_without_severity_or_scope_filters(self):
+        client = verifier.Client("unit-sca-reader")
+        first = {"key": "risk-1", "status": "ACCEPT"}
+        second = {"key": "risk-2", "status": "SAFE"}
+        with patch.object(
+            client,
+            "read",
+            side_effect=[
+                dependency_page([first], total=2),
+                dependency_page([second], index=2, total=2),
+            ],
+        ) as reading:
+            risks = client.pages(
+                verifier.SCA_ENDPOINT,
+                "issuesReleases",
+                {"projectKey": "example", "branchKey": "main"},
+            )
+        self.assertEqual(risks, [first, second])
+        self.assertEqual(
+            reading.call_args.args[1],
+            {"projectKey": "example", "branchKey": "main", "pageIndex": "2", "pageSize": "500"},
+        )
+        for metadata in (
+            None,
+            {},
+            {"pageIndex": 2, "pageSize": 500},
+            {"pageIndex": 1, "pageSize": 100},
+        ):
+            with (
+                patch.object(client, "read", return_value={"page": metadata}),
+                self.assertRaises(verifier.VerificationError),
+            ):
+                client.pages(verifier.SCA_ENDPOINT, "issuesReleases", {})
+
+
 class Decisions(unittest.TestCase):
     def test_complete_evidence_passes(self):
         self.assertEqual(verifier.policy_failures(complete(), [], []), [])
@@ -702,6 +771,7 @@ class ProviderReports(unittest.TestCase):
                     ]
                 }
             },
+            dependency_page(),
             {"pullRequests" if pr else "branches": [dict(row)]},
         ]
 
@@ -716,6 +786,17 @@ class ProviderReports(unittest.TestCase):
             self.assertEqual(result["analysisId"], "analysis-1")
             self.assertEqual(result["failures"], [])
             self.assertEqual(result["revisionEvidence"]["commit"]["sha"], self.revision)
+
+    def test_accepted_risk_cannot_pass_zero_numeric_metrics(self):
+        rows = self.responses()
+        rows[-2] = dependency_page([{"key": "accepted-risk", "status": "ACCEPT"}])
+        client = verifier.Client("unit-test")
+        with patch.object(client, "read", side_effect=rows):
+            result = verifier.collect(
+                client, "example", {"branch": "main"}, "task-1", self.revision
+            )
+        self.assertEqual(result["dependencyRisks"][0]["key"], "accepted-risk")
+        self.assertEqual(result["failures"], ["1 Open/Confirmed/Accepted dependency risks"])
 
     def test_provider_metadata_requires_exact_unique_revision_and_timestamp(self):
         for rows in (
@@ -1189,7 +1270,7 @@ class CredentialSeparation(unittest.TestCase):
         with (
             patch.object(analysis, "read", side_effect=rows[1:3]) as analyzing,
             patch.object(
-                reader, "read", side_effect=[rows[0], rows[3], rows[4], rows[5]]
+                reader, "read", side_effect=[rows[0], rows[3], rows[4], rows[5], rows[6]]
             ) as reading,
         ):
             result = verifier.collect(
@@ -1212,9 +1293,39 @@ class CredentialSeparation(unittest.TestCase):
                 "project_branches/list",
                 "issues/search",
                 "measures/component",
+                verifier.SCA_ENDPOINT,
                 "project_branches/list",
             ],
         )
+
+    def test_anonymous_public_metrics_still_require_authenticated_sca_inventory(self):
+        provider = ProviderReports()
+        rows = provider.responses()
+        analysis = verifier.Client("unit-analysis")
+        reader = verifier.Client(None)
+        with (
+            patch.object(analysis, "read", side_effect=[rows[1], rows[2], rows[5]]) as analyzing,
+            patch.object(
+                reader, "read", side_effect=[rows[0], rows[3], rows[4], rows[6]]
+            ) as reading,
+        ):
+            result = verifier.collect(
+                analysis,
+                "example",
+                {"branch": "main"},
+                "task-1",
+                provider.revision,
+                read_client=reader,
+            )
+        self.assertEqual(result["failures"], [])
+        self.assertEqual(
+            analyzing.call_args.args,
+            (
+                verifier.SCA_ENDPOINT,
+                {"projectKey": "example", "branchKey": "main", "pageSize": "500", "pageIndex": "1"},
+            ),
+        )
+        self.assertNotIn(verifier.SCA_ENDPOINT, [call.args[0] for call in reading.call_args_list])
 
     def test_non_issue_inventory_does_not_receive_an_unrelated_organization_filter(self):
         client = verifier.Client("unit-read")
