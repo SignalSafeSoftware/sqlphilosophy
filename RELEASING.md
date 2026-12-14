@@ -12,7 +12,8 @@ uv run ruff format --check src tests
 uv run mypy --strict src tests/typing --install-types --non-interactive
 uv run bandit -r src -q
 uv run pytest -q
-uv run python scripts/smoke_package.py
+uv pip install --python .venv/bin/python --require-hashes --only-binary :all: --no-deps -r build-constraints.txt
+.venv/bin/python scripts/smoke_package.py
 ```
 
 The smoke script builds wheel/sdist, validates metadata, installs the actual wheel
@@ -21,7 +22,15 @@ archives for source/metadata ownership before approving their hashes.
 Run both SQLite examples (`docs/examples/typed_repository_sync.py` and
 `docs/examples/typed_repository_async.py`) and verify SQLAlchemy 2.1.9 in disposable environments. SQLAlchemy 2.0 hosts must retain the existing 0.3.x package until explicitly migrated.
 
-Build dependencies use setuptools `>=84.2.1,<85` and wheel `>=0.46,<1`.
+Build declarations use setuptools `>=84.2.1,<85` and wheel `>=0.46.2,<1`.
+`build-constraints.txt` seals the observed current builder (setuptools 84.2.1,
+wheel 0.48.0 and the owning lock's packaging 26.3), with official distribution
+hashes. `build-minimum-constraints.txt` qualifies wheel 0.46.2 with the same
+setuptools minimum and packaging closure. CI audits both graphs at all severities
+and runs the normal build/metadata/installed-wheel smoke under each. Editable
+installs use `--no-build-isolation`; smoke and publishing use
+`python -m build --no-isolation` after hash-installing the applicable tool graph.
+The publish job repeats the exact current-builder audit before building.
 They are build tools, not runtime dependencies. The source version, built metadata,
 imported version and approved tag must agree; do not select a tag from a dirty checkout.
 

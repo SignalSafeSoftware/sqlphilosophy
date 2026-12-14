@@ -134,8 +134,17 @@ uv run ruff format --check src tests docs/examples scripts
 uv run --extra dev python docs/examples/typed_repository_sync.py
 uv run --extra dev python docs/examples/typed_repository_async.py
 
-uv run python -m build
+# Install the exact audited builder before a normal build or the smoke script.
+uv pip install --python .venv/bin/python --require-hashes --only-binary :all: --no-deps -r build-constraints.txt
+.venv/bin/python -m build --no-isolation
 ```
+
+Normal builds and editable CI installations use the hash-pinned setuptools/wheel/
+packaging closure in `build-constraints.txt`, installed before disabling build
+isolation. The required audit also checks `build-minimum-constraints.txt`; the
+smoke job rebuilds and verifies installed artifacts with that declared minimum
+cohort. This keeps PEP517 tools out of runtime dependencies and prevents an
+unrecorded isolated builder from bypassing the full-lock audit.
 
 The pytest command requires 100% line and branch coverage across the runtime,
 runnable examples and full-lock audit exporter. Base-builder error contracts are

@@ -41,7 +41,8 @@ jobs:
                   uv venv --seed
                   uv export --extra dev --frozen --no-emit-project -o requirements-dev.txt
                   .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
-                  .venv/bin/python -m pip install --no-deps -e .
+                  .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r build-constraints.txt
+                  .venv/bin/python -m pip install --no-build-isolation --no-deps -e .
                   .venv/bin/python -m pip check
 
             - name: Audit every locked registry dependency
@@ -49,6 +50,8 @@ jobs:
               run: |
                   .venv/bin/python scripts/audit_requirements.py
                   uv tool run --no-build --from pip-audit==2.10.1 pip-audit --strict --require-hashes --no-deps --disable-pip --progress-spinner off -r "$RUNNER_TEMP/sqlphilosophy-audit.txt"
+                  uv tool run --no-build --from pip-audit==2.10.1 pip-audit --strict --require-hashes --no-deps --disable-pip --progress-spinner off -r build-constraints.txt
+                  uv tool run --no-build --from pip-audit==2.10.1 pip-audit --strict --require-hashes --no-deps --disable-pip --progress-spinner off -r build-minimum-constraints.txt
 
             - name: Ruff
               if: matrix.python-version == '3.12'
@@ -88,7 +91,8 @@ jobs:
                   uv venv --seed
                   uv export --extra dev --frozen --no-emit-project -o requirements-dev.txt
                   .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
-                  .venv/bin/python -m pip install --no-deps -e .
+                  .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r build-constraints.txt
+                  .venv/bin/python -m pip install --no-build-isolation --no-deps -e .
                   .venv/bin/python -m pip check
 
             - name: Pytest with coverage
@@ -269,7 +273,8 @@ jobs:
                   uv venv --seed
                   uv export --extra dev --frozen --no-emit-project -o requirements-dev.txt
                   .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
-                  .venv/bin/python -m pip install --no-deps -e .
+                  .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r build-constraints.txt
+                  .venv/bin/python -m pip install --no-build-isolation --no-deps -e .
                   .venv/bin/python -m pip check
 
             - name: Validate docs examples
@@ -277,8 +282,14 @@ jobs:
                   .venv/bin/python docs/examples/typed_repository_sync.py
                   .venv/bin/python docs/examples/typed_repository_async.py
 
-            - name: Smoke-test wheel artifact
+            - name: Smoke-test wheel artifact with the audited current builder
               run: .venv/bin/python scripts/smoke_package.py
+
+            - name: Qualify the declared minimum builder with normal installed artifacts
+              run: |
+                  .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r build-minimum-constraints.txt
+                  .venv/bin/python -m pip check
+                  .venv/bin/python scripts/smoke_package.py
 
     publish:
         timeout-minutes: 30
@@ -316,7 +327,10 @@ jobs:
                   uv venv --seed
                   uv export --extra dev --frozen --no-emit-project -o requirements-dev.txt
                   .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r requirements-dev.txt
-                  .venv/bin/python -m build
+                  .venv/bin/python -m pip install --require-hashes --only-binary :all: --no-deps -r build-constraints.txt
+                  .venv/bin/python -m pip check
+                  uv tool run --no-build --from pip-audit==2.10.1 pip-audit --strict --require-hashes --no-deps --disable-pip --progress-spinner off -r build-constraints.txt
+                  .venv/bin/python -m build --no-isolation
                   .venv/bin/twine check dist/*
 
             - name: Publish to PyPI
