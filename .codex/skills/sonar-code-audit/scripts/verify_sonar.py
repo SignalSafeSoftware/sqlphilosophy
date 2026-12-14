@@ -29,11 +29,11 @@ SCA_HOST = "https://api.sonarcloud.io"
 GENERATED_BY = "signalsafe-sonar-verifier"
 FORMAT_VERSION = 1
 COVERAGE = ("lines_to_cover", "uncovered_lines", "conditions_to_cover", "uncovered_conditions")
+NEW_COVERAGE = (*("new_" + key for key in COVERAGE), "new_coverage")
 METRICS = (
     *COVERAGE,
-    *("new_" + key for key in COVERAGE),
+    *NEW_COVERAGE,
     "coverage",
-    "new_coverage",
     "security_hotspots",
     "security_hotspots_reviewed",
     "new_security_hotspots",
@@ -106,13 +106,17 @@ def measures_by_key(data: dict[str, Any]) -> dict[str, str]:
         raise VerificationError("Missing component measures")
     records = object_records(component.get("measures"), "Invalid or missing measure records")
     values: dict[str, str] = {}
+    seen: set[str] = set()
     for item in records:
         key = item.get("metric")
         if not isinstance(key, str):
             raise VerificationError("Invalid measure record")
-        if key in values:
+        if key in seen:
             raise VerificationError(f"Duplicate measure: {key}")
+        seen.add(key)
         value = measure_value(item)
+        if key in NEW_COVERAGE and not isinstance(value, str):
+            raise VerificationError(f"Invalid present new coverage measure: {key}")
         if isinstance(value, str):
             values[key] = value
     return values
@@ -182,10 +186,54 @@ def hotspot_failures(values: dict[str, str], prefix: str) -> list[str]:
     return []
 
 
+def new_code_coverage_evidence(
+    values: dict[str, str],
+    scope: dict[str, str] | None,
+    native_inventory: dict[str, Any] | None,
+) -> dict[str, str | int] | None:
+    if (
+        scope is None
+        or "pullRequest" not in scope
+        or any(key in values for key in NEW_COVERAGE)
+        or native_inventory is None
+    ):
+        return None
+    # Only main() supplies the successful current coverage_inventory() result.
+    eligible = native_inventory.get("eligibleFiles")
+    reported = native_inventory.get("reportedFiles")
+    if (
+        not isinstance(eligible, list)
+        or not eligible
+        or not all(isinstance(path, str) and path for path in eligible)
+        or len(eligible) != len(set(eligible))
+        or not isinstance(reported, list)
+        or not all(path in reported for path in eligible)
+    ):
+        return None
+    if coverage_failures(values, "") or number(values.get("lines_to_cover"), "lines_to_cover") == 0:
+        return None
+    # New code is a subset of overall code; zero overall misses proves it covered.
+    return {
+        "state": "covered-by-complete-overall-evidence",
+        "basis": "complete-overall-coverage",
+        "rawNewCoverageMetrics": "absent",
+        "rawNewDenominators": "unknown",
+        "rawNewCoveragePercentage": "unknown",
+        "nativeEligibleFileCount": len(eligible),
+    }
+
+
 def policy_failures(
-    values: dict[str, str], issues: list[dict[str, Any]], conditions: list[dict[str, Any]]
+    values: dict[str, str],
+    issues: list[dict[str, Any]],
+    conditions: list[dict[str, Any]],
+    *,
+    scope: dict[str, str] | None = None,
+    native_inventory: dict[str, Any] | None = None,
 ) -> list[str]:
-    failures = coverage_failures(values, "") + coverage_failures(values, "new_")
+    failures = coverage_failures(values, "")
+    if new_code_coverage_evidence(values, scope, native_inventory) is None:
+        failures.extend(coverage_failures(values, "new_"))
     failures.extend(risk_failures(values, conditions))
     failures.extend(hotspot_failures(values, ""))
     failures.extend(hotspot_failures(values, "new_"))
@@ -743,6 +791,7 @@ def collect(
     revision: str,
     default_branch: str | None = None,
     read_client: Client | None = None,
+    native_inventory: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     provider = client if read_client is None else read_client
     before = revision_evidence(provider, project, scope, revision)
@@ -770,7 +819,9 @@ def collect(
         "measures/component", {"component": project, "metricKeys": ",".join(METRICS), **scope}
     )
     values = measures_by_key(measures)
-    failures = policy_failures(values, issues, gate["conditions"])
+    failures = policy_failures(
+        values, issues, gate["conditions"], scope=scope, native_inventory=native_inventory
+    )
     # Public metrics permit anonymous reads; the separate SCA service requires authentication.
     risk_reader = client if provider.token is None else provider
     risk_scope = {
@@ -785,7 +836,7 @@ def collect(
         raise VerificationError(
             "Analysis scope changed during inventory collection; retry the scan"
         )
-    return {
+    result = {
         "project": project,
         "scope": scope,
         "revision": revision,
@@ -805,6 +856,10 @@ def collect(
         },
         "queriedAt": datetime.datetime.now(datetime.UTC).isoformat(),
     }
+    evidence = new_code_coverage_evidence(values, scope, native_inventory)
+    if evidence is not None:
+        result["newCodeCoverageEvidence"] = evidence
+    return result
 
 
 def argument_paths(root: Path, args: argparse.Namespace) -> None:
@@ -898,6 +953,7 @@ def main() -> int:
             args.revision,
             args.default_branch,
             read_client=reader,
+            native_inventory=inventory,
         )
         result["coverageInventory"] = inventory
     except (VerificationError, OSError, json.JSONDecodeError, ET.ParseError, UnicodeError) as error:
