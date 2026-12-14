@@ -55,7 +55,16 @@ still prints the controlled failure and returns a nonzero exit status.
 `SONAR_TOKEN` remains the analysis credential for the scanner task and its exact
 quality gate. When an already-authorized `SONAR_READ_TOKEN` is available, the
 verifier uses it only for provider revision metadata, active issues and measures.
-Without it, those reads use the existing analysis credential. This optional
-routing does not provision access or convert denied/missing evidence into zero;
-all unavailable inventories continue to fail verification. Keep both values in
-environment secrets and never include them in report files or diagnostic logs.
+Without it, the verifier first requests the exact project's public identity
+without authentication. It uses anonymous read access only when Sonar explicitly
+returns the same project key, project qualifier `TRK` and visibility `public`.
+Missing, malformed, mismatched or non-public identity falls back to the existing
+analysis credential; it never establishes that a private project is clean.
+The scanner task and exact-analysis quality gate always require `SONAR_TOKEN`,
+including public projects. This routing does not provision access or convert
+denied/missing evidence into zero; all unavailable inventories continue to fail
+verification. Keep credential values in environment secrets and never include
+them in report files or diagnostic logs. An Execute Analysis-only token can
+scan a private project while lacking the Browse permission needed for raw
+coverage and dependency metrics. Such a project requires an already-authorized
+reader before the complete CI verification can pass.

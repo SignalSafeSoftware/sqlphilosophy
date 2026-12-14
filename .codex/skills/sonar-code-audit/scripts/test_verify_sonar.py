@@ -356,6 +356,9 @@ class EvidenceValidation(unittest.TestCase):
 
 class RepositoryFixture(unittest.TestCase):
     def setUp(self):
+        public_lookup = patch.object(verifier, "public_reader", return_value=None)
+        public_lookup.start()
+        self.addCleanup(public_lookup.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
@@ -933,7 +936,7 @@ class CommandLine(RepositoryFixture):
         )
         provider = ProviderReports()
         provider.revision = self.revision
-        responses = [io.BytesIO(json.dumps(row).encode()) for row in provider.responses()]
+        responses = [io.BytesIO(json.dumps(row).encode()) for row in [{}, *provider.responses()]]
         arguments = [
             "verify_sonar.py",
             "--project",
@@ -1083,19 +1086,58 @@ class CredentialSeparation(unittest.TestCase):
             patch.dict(os.environ, {"SONAR_READ_TOKEN": "unit-read"}, clear=True),
             self.assertRaises(verifier.VerificationError),
         ):
-            verifier.credential_clients()
-        with patch.dict(os.environ, {"SONAR_TOKEN": "unit-analysis"}, clear=True):
-            analysis, reader = verifier.credential_clients()
+            verifier.credential_clients("example")
+        with (
+            patch.dict(os.environ, {"SONAR_TOKEN": "unit-analysis"}, clear=True),
+            patch.object(verifier, "public_reader", return_value=None),
+        ):
+            analysis, reader = verifier.credential_clients("example")
             self.assertIs(analysis, reader)
         with patch.dict(
             os.environ,
             {"SONAR_TOKEN": "unit-analysis", "SONAR_READ_TOKEN": "unit-read"},
             clear=True,
         ):
-            analysis, reader = verifier.credential_clients()
+            analysis, reader = verifier.credential_clients("example")
             self.assertEqual(analysis.token, "unit-analysis")
             self.assertEqual(reader.token, "unit-read")
             self.assertIsNot(analysis, reader)
+
+    def test_public_reads_require_exact_anonymous_project_identity(self):
+        public = {"key": "example", "qualifier": "TRK", "visibility": "public"}
+        invalid = [
+            None,
+            [],
+            {},
+            {**public, "key": "other"},
+            {**public, "qualifier": "FIL"},
+            {**public, "visibility": "private"},
+        ]
+        for component in invalid:
+            with (
+                self.subTest(component=component),
+                patch.object(verifier.Client, "read", return_value={"component": component}),
+            ):
+                self.assertIsNone(verifier.public_reader("example"))
+        with patch.object(
+            verifier.Client, "read", side_effect=verifier.VerificationError("denied")
+        ):
+            self.assertIsNone(verifier.public_reader("example"))
+        with (
+            patch.dict(os.environ, {"SONAR_TOKEN": "unit-analysis"}, clear=True),
+            patch.object(verifier.Client, "read", return_value={"component": public}) as reading,
+        ):
+            analysis, reader = verifier.credential_clients("example")
+            self.assertIsNot(analysis, reader)
+            self.assertEqual(analysis.token, "unit-analysis")
+            self.assertIsNone(reader.token)
+            reading.assert_called_once_with("components/show", {"component": "example"})
+
+    def test_public_requests_never_send_an_authentication_header(self):
+        client = verifier.Client(None)
+        with patch("urllib.request.OpenerDirector.open", return_value=io.BytesIO(b"{}")) as opening:
+            self.assertEqual(client.read("components/show", {"component": "example"}), {})
+        self.assertIsNone(opening.call_args.args[0].get_header("Authorization"))
 
     def test_only_task_and_exact_gate_use_the_analysis_client(self):
         provider = ProviderReports()

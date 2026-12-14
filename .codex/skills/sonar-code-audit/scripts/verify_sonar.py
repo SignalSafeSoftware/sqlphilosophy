@@ -231,14 +231,17 @@ class RejectRedirects(urllib.request.HTTPRedirectHandler):
 
 
 class Client:
-    def __init__(self, token: str) -> None:
+    def __init__(self, token: str | None) -> None:
         self.token = token
         self.transport = urllib.request.build_opener(RejectRedirects())
 
     def read(self, endpoint: str, query: dict[str, str]) -> dict[str, Any]:
+        headers = {}
+        if self.token:
+            headers["Authorization"] = "Bearer " + self.token
         request = urllib.request.Request(
             HOST + "/api/" + endpoint + "?" + urllib.parse.urlencode(query),
-            headers={"Authorization": "Bearer " + self.token},
+            headers=headers,
         )
         try:
             with self.transport.open(request, timeout=30) as response:
@@ -636,6 +639,15 @@ def coverage_inventory(root: Path, policy_path: Path) -> dict[str, Any]:
     }
 
 
+def scanner_fields(text: str) -> dict[str, str]:
+    fields = {}
+    for line in text.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            fields[key] = value
+    return fields
+
+
 def report_task(
     path: Path,
     project: str,
@@ -644,11 +656,7 @@ def report_task(
     root: Path | None = None,
 ) -> dict[str, str]:
     checkout = Path.cwd() if root is None else root
-    fields = {}
-    for line in read_text(checkout, str(path)).splitlines():
-        if "=" in line:
-            key, value = line.split("=", 1)
-            fields[key] = value
+    fields = scanner_fields(read_text(checkout, str(path)))
     if fields.get("serverUrl", "").rstrip("/") != HOST or fields.get("projectKey") != project:
         raise VerificationError("Scanner task server/project mismatch")
     task = fields.get("ceTaskId", "")
@@ -764,7 +772,23 @@ def argument_paths(root: Path, args: argparse.Namespace) -> None:
         repository_path(root, str(path))
 
 
-def credential_clients() -> tuple[Client, Client]:
+def public_reader(project: str) -> Client | None:
+    reader = Client(None)
+    try:
+        component = reader.read("components/show", {"component": project}).get("component")
+    except VerificationError:
+        return None
+    if (
+        isinstance(component, dict)
+        and component.get("key") == project
+        and component.get("qualifier") == "TRK"
+        and component.get("visibility") == "public"
+    ):
+        return reader
+    return None
+
+
+def credential_clients(project: str) -> tuple[Client, Client]:
     token = os.environ.get("SONAR_TOKEN")
     if not token:
         raise VerificationError("SONAR_TOKEN is unavailable; analysis evidence is unknown")
@@ -772,7 +796,7 @@ def credential_clients() -> tuple[Client, Client]:
     read_token = os.environ.get("SONAR_READ_TOKEN")
     if read_token:
         return analysis, Client(read_token)
-    return analysis, analysis
+    return analysis, public_reader(project) or analysis
 
 
 def checked_revision(revision: str) -> None:
@@ -823,7 +847,7 @@ def main() -> int:
         argument_paths(root, args)
         checked_revision(args.revision)
         inventory = coverage_inventory(root, args.coverage_policy)
-        analysis, reader = credential_clients()
+        analysis, reader = credential_clients(args.project)
         scope = {"pullRequest": args.pull_request} if args.pull_request else {"branch": args.branch}
         task = report_task(args.task_file, args.project, scope, args.default_branch, root)
         result = collect(
