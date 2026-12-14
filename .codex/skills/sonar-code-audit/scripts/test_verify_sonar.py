@@ -97,6 +97,9 @@ class DependencyInventory(unittest.TestCase):
             {},
             {"pageIndex": 2, "pageSize": 500},
             {"pageIndex": 1, "pageSize": 100},
+            {"pageIndex": True, "pageSize": 500},
+            {"pageIndex": 1.0, "pageSize": 500},
+            {"pageIndex": 1, "pageSize": 500.0},
         ):
             with (
                 patch.object(client, "read", return_value={"page": metadata}),

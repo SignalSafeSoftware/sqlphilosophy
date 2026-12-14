@@ -286,7 +286,9 @@ class Client:
                 metadata = data.get("page")
                 if (
                     not isinstance(metadata, dict)
+                    or type(metadata.get("pageIndex")) is not int
                     or metadata.get("pageIndex") != page
+                    or type(metadata.get("pageSize")) is not int
                     or metadata.get("pageSize") != 500
                 ):
                     raise VerificationError("Invalid dependency inventory pagination")
