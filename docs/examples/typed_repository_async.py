@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from typing import Any, Protocol, TypeVar, cast
+from typing import Any, Protocol, cast
 
 from sqlalchemy import ForeignKey, Numeric, String
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -20,10 +20,9 @@ from sqlphilosophy.aio.protocols import AsyncRepositoryFactory
 from sqlphilosophy.aio.query import AsyncSqlAlchemyStatementBuilder, AsyncStatementQueryBuilder
 from sqlphilosophy.aio.repository import AsyncBaseRepository
 from sqlphilosophy.sorting import ListQuery, SortConfig, SortSpec
-from sqlphilosophy.types import PrimaryKey, RowMapping
+from sqlphilosophy.types import PrimaryKey, RowMapping, RowValue
 
-T = TypeVar("T", bound=DeclarativeBase)
-U = TypeVar("U", bound='AsyncBaseRepository[T, "AppRepositoryFactory"]')  # type: ignore[valid-type]
+EXAMPLE_EMAIL = "alice@acme.com"
 
 
 class Base(DeclarativeBase):
@@ -108,7 +107,7 @@ class OrderRepository(AsyncBaseRepository[Order, "AppRepositoryFactory"]):
         super().__init__(Order, session, factory)
 
     async def count_for_user(self, user_id: PrimaryKey, *, status: str | None = None) -> int:
-        filters: dict[str, object] = {"user_id": user_id}
+        filters: dict[str, RowValue] = {"user_id": user_id}
         if status is not None:
             filters["status"] = status
         return await self.count(**filters)
@@ -158,10 +157,10 @@ class AsyncSessionRepositoryFactory:
         self._session = session
         self._repositories: dict[Any, Any] = {}
 
-    def create_statement(self, model: type[T]) -> AsyncStatementQueryBuilder[T]:
+    def create_statement[T: DeclarativeBase](self, model: type[T]) -> AsyncStatementQueryBuilder[T]:
         return AsyncSqlAlchemyStatementBuilder(self._session, model)
 
-    def get_repository(self, repo_class: type[U]) -> U:
+    def get_repository[U: AsyncBaseRepository[Any, AppRepositoryFactory]](self, repo_class: type[U]) -> U:
         cached = self._repositories.get(repo_class)
         if cached is None:
             constructor = cast(
@@ -172,7 +171,7 @@ class AsyncSessionRepositoryFactory:
             self._repositories[repo_class] = cached
         return cast(U, cached)
 
-    def repository(self, model: type[T]) -> AsyncBaseRepository[T, AppRepositoryFactory]:
+    def repository[T: DeclarativeBase](self, model: type[T]) -> AsyncBaseRepository[T, AppRepositoryFactory]:
         return AsyncBaseRepository(model, self._session, cast(AppRepositoryFactory, self))
 
     def companies(self) -> CompanyRepository:
@@ -203,7 +202,7 @@ async def main() -> None:
         users = factory.users()
         alice = await users.create(
             username="alice",
-            email="alice@acme.com",
+            email=EXAMPLE_EMAIL,
             is_active=True,
             company_id=acme.id,
         )
@@ -221,7 +220,7 @@ async def main() -> None:
         await session.commit()
 
         assert await users.get_by_username("alice") is not None
-        assert await users.get_by_email("alice@acme.com") is not None
+        assert await users.get_by_email(EXAMPLE_EMAIL) is not None
         assert await users.get_active_by_email("bob@abc.com") is None
         assert len(await users.active_users()) == 1
         assert len(await users.list_for_company(acme.id)) == 1
@@ -242,7 +241,7 @@ async def main() -> None:
         assert await generic_users.count(is_active=True) == 1
 
         other_users = generic_users.for_repo(UserRepository)
-        assert await other_users.get_by_email("alice@acme.com") is not None
+        assert await other_users.get_by_email(EXAMPLE_EMAIL) is not None
 
         company_from_users = other_users.for_repo(CompanyRepository)
         assert await company_from_users.get_by_slug("acme-comp") is not None
