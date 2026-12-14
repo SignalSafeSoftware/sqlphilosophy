@@ -127,15 +127,31 @@ This repo uses [uv](https://docs.astral.sh/uv/) and [Ruff](https://docs.astral.s
 ```bash
 uv sync --extra dev
 uv run pytest
-uv run ruff check src tests docs/examples
-uv run ruff format src tests docs/examples
+uv run ruff check src tests docs/examples scripts
+uv run ruff format --check src tests docs/examples scripts
 
-# Optional: validate runnable docs examples (SQLite in-memory; CI runs these in smoke-package)
+# Run the standalone examples too (SQLite in-memory; pytest also exercises their behavior)
 uv run --extra dev python docs/examples/typed_repository_sync.py
 uv run --extra dev python docs/examples/typed_repository_async.py
 
 uv run python -m build
 ```
+
+The pytest command requires 100% line and branch coverage across the runtime,
+runnable examples and full-lock audit exporter. Base-builder error contracts are
+measured; there is no blanket exclusion for `NotImplementedError`. The existing
+installed-wheel smoke script remains a test harness and validates the normal wheel
+and source distribution in a disposable environment.
+
+The required Sonar job separately tests the shared verifier at 100% branch coverage,
+checks every tracked executable source against `sonar-coverage.json`, and rejects
+unresolved code findings (including Accepted), unreviewed hotspots, dependency
+risks and nonzero overall/new uncovered counts. It checks the actual checkout
+revision and analysis scope. Missing provider access is a verification failure;
+a passing scanner badge alone does not qualify the package. See the
+[shared CI instructions](.codex/skills/sonar-code-audit/references/ci-enforcement.md)
+for the pinned local verifier commands. Fork runs cannot qualify without trusted
+analysis, and tag scans must match the current Git default revision.
 
 ## Security
 

@@ -47,24 +47,7 @@ jobs:
             - name: Audit every locked registry dependency
               if: matrix.python-version == '3.12'
               run: |
-                  .venv/bin/python - <<'PY'
-                  import os
-                  from pathlib import Path
-                  import tomllib
-
-                  lock = tomllib.loads(Path("uv.lock").read_text())
-                  requirements = Path(os.environ["RUNNER_TEMP"]) / "sqlphilosophy-audit.txt"
-                  lines = []
-                  for package in lock["package"]:
-                      if "registry" not in package["source"]:
-                          continue
-                      distributions = [package.get("sdist"), *package.get("wheels", [])]
-                      hashes = sorted({item["hash"] for item in distributions if item})
-                      if not hashes:
-                          raise ValueError(f"Missing locked hashes for {package['name']}")
-                      lines.append(f"{package['name']}=={package['version']}" + "".join(f" --hash={value}" for value in hashes))
-                  requirements.write_text("\n".join(lines) + "\n")
-                  PY
+                  .venv/bin/python scripts/audit_requirements.py
                   uv tool run --no-build --from pip-audit==2.10.1 pip-audit --strict --require-hashes --no-deps --disable-pip --progress-spinner off -r "$RUNNER_TEMP/sqlphilosophy-audit.txt"
 
             - name: Ruff
@@ -123,7 +106,7 @@ jobs:
         name: Scan
         needs: [checks, tests]
         # Secrets stay unavailable to fork PRs; every trusted PR and push is scanned.
-        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ !cancelled() }}
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -131,6 +114,14 @@ jobs:
         env:
             SONAR_TOKEN: ${{ secrets.PACKAGES_SONAR_TOKEN }}
         steps:
+            - name: Require trusted exact-head analysis
+              env:
+                  TRUSTED_CONTEXT: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+              run: |
+                  if [ "$TRUSTED_CONTEXT" != true ]; then
+                      echo "::error::Complete package verification requires trusted exact-head Sonar analysis."
+                      exit 1
+                  fi
             - name: Require language and dependency checks
               if: needs.checks.result != 'success' || needs.tests.result != 'success'
               run: |
@@ -146,8 +137,46 @@ jobs:
                   name: coverage
                   path: .
 
-            - name: Verify coverage report
-              run: test -f coverage.xml
+            - uses: actions/setup-python@v7
+              with:
+                  python-version: "3.12"
+
+            - name: Verify shared policy with full branch coverage
+              env:
+                  COVERAGE_FILE: ${{ runner.temp }}/sqlphilosophy-sonar-policy.coverage
+              run: |
+                  python3 -m venv "$RUNNER_TEMP/sonar-policy"
+                  "$RUNNER_TEMP/sonar-policy/bin/python" -m pip install --require-hashes -r .codex/skills/sonar-code-audit/requirements.txt
+                  "$RUNNER_TEMP/sonar-policy/bin/python" -m coverage run --rcfile=/dev/null --branch --source=.codex/skills/sonar-code-audit/scripts --omit='*/test_verify_sonar.py' -m unittest discover -s .codex/skills/sonar-code-audit/scripts -p test_verify_sonar.py
+                  "$RUNNER_TEMP/sonar-policy/bin/python" -m coverage report --rcfile=/dev/null --fail-under=100
+                  "$RUNNER_TEMP/sonar-policy/bin/python" -m coverage xml --rcfile=/dev/null -o coverage/sonar-policy.xml
+
+            - name: Verify native coverage and source ownership
+              run: |
+                  "$RUNNER_TEMP/sonar-policy/bin/python" - <<'PY'
+                  import sys
+                  from pathlib import Path
+                  sys.path.insert(0, str(Path('.codex/skills/sonar-code-audit/scripts').resolve()))
+                  from verify_sonar import coverage_inventory
+                  inventory = coverage_inventory(Path.cwd(), Path('sonar-coverage.json'))
+                  print(f"Verified {len(inventory['eligibleFiles'])} eligible executable files")
+                  PY
+
+            - name: Record exact source revision
+              id: source
+              env:
+                  REF_TYPE: ${{ github.ref_type }}
+                  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+              run: |
+                  revision=$(git rev-parse HEAD)
+                  if [ "$REF_TYPE" = tag ]; then
+                      git fetch --no-tags origin "refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
+                      if [ "$revision" != "$(git rev-parse "refs/remotes/origin/$DEFAULT_BRANCH")" ]; then
+                          echo "::error::A tag scan cannot replace the default analysis with a different revision."
+                          exit 1
+                      fi
+                  fi
+                  echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
             # Scan runs only on trusted refs (not fork PRs). When this job runs, the token
             # must be present — fail fast with a clear message instead of a null-token scan.
@@ -164,9 +193,41 @@ jobs:
             - name: SonarCloud scan
               uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
               with:
-                  args: -Dsonar.qualitygate.wait=true
+                  args: -Dsonar.qualitygate.wait=true -Dsonar.scm.revision=${{ steps.source.outputs.revision }}
               env:
                   SONAR_TOKEN: ${{ env.SONAR_TOKEN }}
+
+            - name: Enforce complete findings, dependency and coverage inventories
+              if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+              env:
+                  SONAR_READ_TOKEN: ${{ secrets.SONAR_READ_TOKEN }}
+                  SOURCE_REVISION: ${{ steps.source.outputs.revision }}
+                  DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+                  PR_NUMBER: ${{ github.event.pull_request.number }}
+                  REF_TYPE: ${{ github.ref_type }}
+                  BRANCH_NAME: ${{ github.ref_name }}
+              run: |
+                  command=(python3 .codex/skills/sonar-code-audit/scripts/verify_sonar.py --project SignalSafeSoftware_sqlphilosophy --default-branch "$DEFAULT_BRANCH" --revision "$SOURCE_REVISION")
+                  if [ -n "$PR_NUMBER" ]; then
+                      command+=(--pull-request "$PR_NUMBER")
+                  elif [ "$REF_TYPE" = tag ]; then
+                      command+=(--branch "$DEFAULT_BRANCH")
+                  else
+                      command+=(--branch "$BRANCH_NAME")
+                  fi
+                  "${command[@]}"
+
+            - name: Preserve complete-verification evidence
+              if: always()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: sqlphilosophy-sonar-verification-${{ github.sha }}
+                  path: |
+                      sonar-verification.json
+                      .scannerwork/report-task.txt
+                      coverage.xml
+                      coverage/sonar-policy.xml
+                  if-no-files-found: warn
 
             - name: Sonar PR comment
               if: github.event_name == 'pull_request'
@@ -189,7 +250,7 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - name: Require verification and the trusted-ref quality gate
-              if: needs.checks.result != 'success' || needs.tests.result != 'success' || ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.scan.result != 'success')
+              if: needs.checks.result != 'success' || needs.tests.result != 'success' || needs.scan.result != 'success'
               run: |
                   echo "::error::Language checks, dependency audit and trusted-ref Sonar gate must succeed."
                   exit 1

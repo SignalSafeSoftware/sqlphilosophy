@@ -1,0 +1,70 @@
+# Package CI integration
+
+Run the package's normal full-scope coverage commands and artifact/runtime/peer checks. `sonar-coverage.json` names the real LCOV/Cobertura files and exact genuinely non-executable/generated exceptions or genuinely test-only harness ownership with substantive ownership reasons. The guard enumerates tracked authored executable JS/TS/Python and Shell (`.sh`, `.bash`, `.zsh`), including scripts/config/examples and this shared checker, and fails missing or empty eligible records, uncovered native lines/conditions/functions, and Sonar source omissions/reclassification. Declaration-only/test inputs are not package executable-source coverage. Existing upstream skills outside this policy are separate owners; do not count their mirrored assets as package implementation.
+
+Example policy (adapt report paths; do not invent exceptions):
+
+```json
+{
+  "reports": ["coverage/lcov.info", "coverage/sonar-policy.xml"],
+  "nonExecutable": {}
+}
+```
+
+Run the shared checker suite with branch coverage, requiring 100%, before the Sonar scan. Use isolated tooling and the supplied hash-pinned `requirements.txt`:
+
+```sh
+python3 -m venv "$RUNNER_TEMP/sonar-policy"
+"$RUNNER_TEMP/sonar-policy/bin/python" -m pip install --require-hashes -r .codex/skills/sonar-code-audit/requirements.txt
+"$RUNNER_TEMP/sonar-policy/bin/python" -m coverage run --rcfile=/dev/null --branch --source=.codex/skills/sonar-code-audit/scripts --omit='*/test_verify_sonar.py' -m unittest discover -s .codex/skills/sonar-code-audit/scripts -p test_verify_sonar.py
+"$RUNNER_TEMP/sonar-policy/bin/python" -m coverage report --rcfile=/dev/null --fail-under=100
+"$RUNNER_TEMP/sonar-policy/bin/python" -m coverage xml --rcfile=/dev/null -o coverage/sonar-policy.xml
+```
+
+Give coverage its own `COVERAGE_FILE` (e.g. `$RUNNER_TEMP/sonar-policy.coverage`) so it cannot overwrite package Python coverage. Include `.codex/skills/sonar-code-audit/scripts/verify_sonar.py` and `.codex/skills/sonar-code-audit/requirements.txt` in `sonar.sources` so the checker and its pinned tooling dependency are indexed, and put the checker test in `sonar.tests`; append the new XML to existing `sonar.python.coverage.reportPaths`. Preserve all existing owned-language imports and source roots. Do not classify executable package helpers as tests to bypass coverage.
+
+Pass the actual checkout revision explicitly to `sonar.scm.revision`. After that scan completes, invoke the shared verifier in the same required CI job:
+
+```sh
+python3 .codex/skills/sonar-code-audit/scripts/verify_sonar.py --project PROJECT_KEY --branch "$BRANCH" --default-branch "$DEFAULT_BRANCH" --revision "$(git rev-parse HEAD)"
+```
+
+For a PR replace `--branch` with `--pull-request "$PR_NUMBER"`; get the default branch from the trusted GitHub repository event metadata. Keep tokens in environment secrets. Upload `sonar-verification.json` and coverage reports even on failure. No missing token, skipped scan, fork eligibility guard or unknown provider result may turn the package's required completion check green. Do not create a privileged workflow to execute untrusted fork code.
+
+The verifier reads the scanner task/exact analysis gate, before/after provider revision metadata, all active code pages including Accepted, raw coverage counters, explicit hotspot review status and overall/new SCA counts. Nonzero risk counts require the separate detailed advisory inventory and remediation. An unavailable metric/inventory fails; never replace it with a passing badge or assumed zero. Final qualification includes the actual merged Git default revision and fresh provider main analysis.
+
+## Bounded report I/O and credentials
+
+Run the verifier on the repository's Linux CI runner. It validates every CLI and
+coverage-file path lexically inside the actual checkout before filesystem access,
+then uses descriptor-relative POSIX `O_NOFOLLOW` traversal. Report inputs and
+source lookup do not follow symlinks, including links whose target is inside the
+checkout. Absolute Cobertura source roots are supported when they remain inside
+the checkout; normalize installed-artifact coverage paths before importing them.
+All text report I/O uses UTF-8. The same checks apply to custom `--coverage-policy`,
+`--task-file` and `--output` paths; an invalid path fails verification.
+
+Generated output cannot target tracked files or Git metadata, follow symlinks,
+or replace multiply-linked files. A fresh nested report path is supported. An
+existing output can be replaced only when the same no-follow descriptor contains
+the tool's `generatedBy: signalsafe-sonar-verifier` and integer `formatVersion: 1`
+envelope. Unrelated files and old unmarked reports remain unchanged: choose a new
+output path or deliberately preserve/rename an older artifact. A refused output
+still prints the controlled failure and returns a nonzero exit status.
+
+`SONAR_TOKEN` remains the analysis credential for the scanner task and its exact
+quality gate. When an already-authorized `SONAR_READ_TOKEN` is available, the
+verifier uses it only for provider revision metadata, active issues and measures.
+Without it, the verifier first requests the exact project's public identity
+without authentication. It uses anonymous read access only when Sonar explicitly
+returns the same project key, project qualifier `TRK` and visibility `public`.
+Missing, malformed, mismatched or non-public identity falls back to the existing
+analysis credential; it never establishes that a private project is clean.
+The scanner task and exact-analysis quality gate always require `SONAR_TOKEN`,
+including public projects. This routing does not provision access or convert
+denied/missing evidence into zero; all unavailable inventories continue to fail
+verification. Keep credential values in environment secrets and never include
+them in report files or diagnostic logs. An Execute Analysis-only token can
+scan a private project while lacking the Browse permission needed for raw
+coverage and dependency metrics. Such a project requires an already-authorized
+reader before the complete CI verification can pass.

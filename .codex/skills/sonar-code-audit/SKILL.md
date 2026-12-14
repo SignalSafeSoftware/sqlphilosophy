@@ -1,12 +1,12 @@
 ---
 name: sonar-code-audit
-description: Audit SonarCloud, SonarQube and SonarLint findings and dependency risks; verify fresh analysis and explicit finding disposition before package completion or merge. Use for Sonar reviews and package verification required by repository instructions.
-metadata: { short-description: Verify Sonar code and dependency risks }
+description: Audit and remediate SonarCloud, SonarQube and SonarLint findings, dependency risks and coverage gaps; enforce complete inventories and 100% eligible owned-code coverage before package completion or merge. Use for Sonar reviews and package verification required by repository instructions.
+metadata: { short-description: Enforce complete Sonar verification }
 ---
 
 # Shared Sonar code and dependency audit
 
-This is the shared package-completion policy. The personal skill at `~/.codex/skills/sonar-code-audit` is the canonical source; repository copies are synchronized portable mirrors. Use the canonical policy when available. Keep mirrors synchronized with the canonical installation’s `~/.codex/skills/sonar-code-audit/scripts/sync_package_policy.py`; preserve stricter package-specific rules in that package's instructions.
+This is the shared package-completion policy. The personal skill at `~/.codex/skills/sonar-code-audit` is the canonical source; repository copies are synchronized portable mirrors. Use the canonical policy when available. Keep mirrors synchronized with the canonical installation’s `~/.codex/skills/sonar-code-audit/scripts/sync_package_policy.py`; preserve stricter package-specific rules in that package's instructions. Before updating executable mirror resources, use `--check` and supply a reviewed `--expected-previous-resources` SHA256 mapping; custom resource drift must stop synchronization before any repository is written.
 
 A passing quality gate establishes only its configured conditions. It does not establish zero code issues, reviewed hotspots, complete language coverage or absence of dependency risks. Sonar's code-issue and dependency-risk inventories are separate evidence sources.
 
@@ -17,6 +17,20 @@ A passing quality gate establishes only its configured conditions. It does not e
 - Repository-required completion checks apply to package code, configuration and dependency work. Instruction-only changes need policy/link/syntax verification and the repository's required CI; do not invent application tests for wording. Inspect current risk evidence even when a dependency was not edited.
 - Keep provider permissions, actual reviewer eligibility and user authorization distinct. Do not invent an external-reviewer requirement. Use the platform's legitimate review process when authorized; do not bypass a real approval requirement.
 - Never expose tokens, browser credentials, secrets or sensitive logs. Use credentials only for their configured destination. Prefer connectors/APIs; use the existing signed-in UI when a private project cannot be queried otherwise. Do not extract browser tokens or cookies.
+
+## Reconcile repository and provider scope
+
+Build an explicit repository-to-Sonar-project manifest before a multi-package pass. Compare the actual repository inventory with all accessible organization projects, including renamed keys, nested/companion packages and provider-only projects. Resolve unmatched projects rather than assuming a local directory list is exhaustive. Record the actual Git default branch and the provider main branch separately; they must agree for completion. Carry explicit user exclusions through discovery, edits, CI and final reporting. Never mutate an excluded repository/project or silently import a deferred project.
+
+## Coverage completion standard
+
+For in-scope package remediation and package completion, require **100% overall and new-code line and condition coverage for all eligible owned authored executable code**, plus the owning runner's applicable statement/function/branch thresholds. This includes runtime modules, scripts, generators, executable configuration, examples and nested packages in every owned language. A runtime-only 100% report or rounded Sonar 100% badge is insufficient: inspect raw uncovered line/condition counts and the eligible-file inventory.
+
+Use meaningful normal, boundary and failure tests at the behavior's owning layer. Repair missing or incorrectly mapped coverage imports and uninstrumented files. Do not add duplicate assertions, synthetic execution without behavior checks, coverage ignores, source/test reclassification or exclusions to reach the target. Preserve tests and existing stronger checks. Generated/declaration-only files and genuinely unsupported non-executable languages may have documented non-eligibility; lack of a report for executable code is a failure, not an exception. Zero eligible new lines means not applicable, not invented 100%; require evidence of that denominator.
+
+Enforce the standard in the actual local test/coverage commands and required CI after the configured Sonar scan. CI must inspect uncovered counts, active issue inventories including Accepted, hotspot review and overall/new dependency-risk counts at all severities, fail on unknown or incomplete evidence, and verify analyzed identity/scope. A small-change coverage grace, new-code-only gate, high-only advisory filter or instructions without executable CI enforcement cannot satisfy this policy. Preserve independent advisory checks and supported runtime/peer/consumer matrices.
+
+For executable integration details, read [CI enforcement](references/ci-enforcement.md). Use and test the shared verifier; include its own authored implementation in native coverage and Sonar ownership rather than introducing an omitted-language exception.
 
 ## Establish trustworthy analysis
 
@@ -61,10 +75,10 @@ When an allowlisted document or build input changes, rebuild the normal artifact
 
 ## Verification and completion
 
-1. Run the owning package's required tests, types, lint, format, builds, package/consumer checks and relevant integration/runtime matrices. Maintain existing thresholds and coverage ownership. Keep database tests disposable.
+1. Run the owning package's required tests, types, lint, format, builds, package/consumer checks and relevant integration/runtime matrices. Enforce the coverage completion standard above and preserve stronger checks and coverage ownership. Keep database tests disposable.
 2. Obtain fresh configured Sonar and dependency analysis for the final inputs. Verify code findings, hotspot review and dependency risks explicitly; a green CI/quality gate alone is insufficient.
-3. Fix new in-scope code findings and unresolved dependency/security risks, or record a justified, properly reviewed disposition. Identify remaining existing debt and accepted risks explicitly. An unavailable inventory remains a verification gap; do not label it clean.
+3. Fix all unresolved actionable in-scope code findings and dependency/security risks, including pre-existing findings and Accepted records. An evidence-backed false-positive/safe disposition must meet the review and authorization requirements above; Accepted genuine risk remains incomplete unless the user explicitly grants a task-specific exception. Identify any remaining debt explicitly and do not declare the package complete. An unavailable inventory remains a verification gap; do not label it clean.
 4. Check that required gate conditions cover the intended policy, including SCA and licenses where available. Change settings only within authorization and preserve stronger existing conditions. Instructions are not a substitute for actual CI enforcement.
 5. Before an authorized merge, verify the current head, required checks, unresolved review threads and the final finding inventory. After merge, inspect the default-branch analysis and disclose any pending or failed post-merge verification. Do not present a source fix as registry publication or host adoption.
 
-Report a compact per-repository result: analyzed revision/evidence source; gate status and coverage gaps; code/hotspot/dependency counts and identities; fixes or reviewed dispositions; resolved dependency/artifact versions; checks actually run; remaining risks and exact blockers. Avoid unsupported claims of zero findings or complete security.
+Report a compact per-repository result: analyzed revision/evidence source; gate status and raw overall/new coverage counts and eligible scope; code/hotspot/dependency counts and identities; fixes or reviewed dispositions; resolved dependency/artifact versions; checks actually run; remaining risks and exact blockers. Avoid unsupported claims of zero findings or complete security.

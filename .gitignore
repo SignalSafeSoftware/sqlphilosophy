@@ -12,6 +12,10 @@ __pycache__/
 # Coverage and test artifacts
 .coverage
 coverage.xml
+coverage.json
+coverage/
+sonar-verification.json
+.scannerwork/
 htmlcov/
 
 # Build and packaging output
