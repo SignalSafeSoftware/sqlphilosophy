@@ -31,7 +31,9 @@ python3 .codex/skills/sonar-code-audit/scripts/verify_sonar.py --project PROJECT
 
 For a PR replace `--branch` with `--pull-request "$PR_NUMBER"`; get the default branch from the trusted GitHub repository event metadata. Keep tokens in environment secrets. Upload `sonar-verification.json` and coverage reports even on failure. No missing token, skipped scan, fork eligibility guard or unknown provider result may turn the package's required completion check green. Do not create a privileged workflow to execute untrusted fork code.
 
-The verifier reads the scanner task/exact analysis gate, before/after provider revision metadata, all active code pages including Accepted, raw coverage counters, explicit hotspot review status and overall/new SCA counts. Nonzero risk counts require the separate detailed advisory inventory and remediation. An unavailable metric/inventory fails; never replace it with a passing badge or assumed zero. Final qualification includes the actual merged Git default revision and fresh provider main analysis.
+The verifier reads the scanner task/exact analysis gate, before/after provider revision metadata, all active code pages including Accepted, raw coverage counters, explicit hotspot review status and overall/new SCA counts. It also paginates the unfiltered detailed dependency-risk inventory, rejecting Open, Confirmed and Accepted risks even when summary metrics are zero. Safe and Fixed records remain in the report for review. Unknown statuses, unavailable endpoints, malformed pages and incomplete pagination fail verification. Final qualification includes the actual merged Git default revision and fresh provider main analysis.
+
+The detailed inventory uses the vendor's [SCA API](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-dependencyservice-v1-4), `https://api.sonarcloud.io/sca/issues-releases`, with explicit project and branch/PR keys. This endpoint is documented as unstable; schema changes must fail closed and be reconciled against vendor documentation and observed responses. Never send credentials to a documentation site's mock server. Read every status and severity without production-only filters; the summary metric does not document whether Accepted records are included.
 
 ## Bounded report I/O and credentials
 
@@ -54,7 +56,7 @@ still prints the controlled failure and returns a nonzero exit status.
 
 `SONAR_TOKEN` remains the analysis credential for the scanner task and its exact
 quality gate. When an already-authorized `SONAR_READ_TOKEN` is available, the
-verifier uses it only for provider revision metadata, active issues and measures.
+verifier uses it for provider revision metadata, active issues, measures and the detailed SCA inventory.
 Without it, the verifier first requests the exact project's public identity
 without authentication. It uses anonymous read access only when Sonar explicitly
 returns the same project key, project qualifier `TRK` and visibility `public`.
@@ -68,3 +70,8 @@ them in report files or diagnostic logs. An Execute Analysis-only token can
 scan a private project while lacking the Browse permission needed for raw
 coverage and dependency metrics. Such a project requires an already-authorized
 reader before the complete CI verification can pass.
+
+The separate SCA host requires authentication even for public projects. Detailed
+risks use the authorized reader when configured, otherwise the existing analysis
+credential; anonymous metric access never substitutes for this inventory. Both
+hosts are fixed vendor destinations and authenticated redirects are rejected.

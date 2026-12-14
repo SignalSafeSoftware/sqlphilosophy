@@ -38,7 +38,7 @@ def main() -> None:
     if dist_dir.exists():
         shutil.rmtree(dist_dir)
 
-    run([sys.executable, "-m", "build"])
+    run([sys.executable, "-m", "build", "--no-isolation"])
     wheels = sorted(dist_dir.glob("*.whl"))
     if not wheels:
         raise SystemExit("smoke_package: no wheel produced")
