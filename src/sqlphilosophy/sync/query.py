@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from sqlalchemy import func, select, union_all
 from sqlalchemy.orm import DeclarativeBase, Session
+from sqlalchemy.orm.interfaces import ORMOption
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.selectable import Subquery
 
@@ -46,6 +47,22 @@ class _ScalarResult[T: DeclarativeBase](ABC):
 
 class StatementQueryBuilder[T: DeclarativeBase](ABC):
     """Fluent multi-clause read builder (joins, filters, mappings)."""
+
+    @property
+    def model(self) -> type[T]:
+        """Exact mapped root owned by this builder."""
+        raise NotImplementedError
+
+    @property
+    def session(self) -> Session | None:
+        """Execution session, or None for non-executable metadata builders."""
+        raise NotImplementedError
+
+    def options(self, *options: ORMOption) -> StatementQueryBuilder[T]:
+        raise NotImplementedError
+
+    def execution_options(self, **options: object) -> StatementQueryBuilder[T]:
+        raise NotImplementedError
 
     @abstractmethod
     def select_entity(self) -> StatementQueryBuilder[T]:
@@ -239,6 +256,22 @@ class SqlAlchemyStatementBuilder[T: DeclarativeBase](StatementQueryBuilder[T]):
         self._entity_class = entity_class
         self._stmt: Select[Any] = select(entity_class)
         self._params: RowMapping = {}
+
+    @property
+    def model(self) -> type[T]:
+        return self._entity_class
+
+    @property
+    def session(self) -> Session | None:
+        return self._session
+
+    def options(self, *options: ORMOption) -> SqlAlchemyStatementBuilder[T]:
+        self._stmt = self._stmt.options(*options)
+        return self
+
+    def execution_options(self, **options: object) -> SqlAlchemyStatementBuilder[T]:
+        self._stmt = self._stmt.execution_options(**options)
+        return self
 
     @classmethod
     def for_metadata(cls, entity_class: type[T]) -> SqlAlchemyStatementBuilder[T]:

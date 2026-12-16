@@ -23,6 +23,7 @@ from sqlphilosophy._repository_shared import (
     require_page_and_limit,
     require_single_column_primary_key,
 )
+from sqlphilosophy.query_selection import QuerySelection
 from sqlphilosophy.sorting import ListQuery, SortConfig
 from sqlphilosophy.sql import apply_mappings_page, delete_by_ids_model, partial_update_model, rows_mapping
 from sqlphilosophy.sync.protocols import RepositoryFactory
@@ -341,6 +342,37 @@ class BaseRepository[T: DeclarativeBase, U: RepositoryFactory](ServiceRepository
             total += self.delete_many(ids)
             self._session.commit()
         return total
+
+    def assemble_selection(
+        self,
+        selection: QuerySelection[T],
+        *,
+        statement: StatementQueryBuilder[T] | None = None,
+    ) -> StatementQueryBuilder[T]:
+        """Apply root scope and immutable selection once, before lookup/count/page."""
+        if selection.model is not self.model:
+            raise TypeError("Selection belongs to another repository model")
+        selected = self.statement().select_entity() if statement is None else statement
+        try:
+            if selected.model is not self.model or selected.session is not self.session:
+                raise TypeError("Selection builder belongs to another repository or session")
+            selected = self.apply_scope(selected)
+            if selected.model is not self.model or selected.session is not self.session:
+                raise TypeError("Repository scope changed selection ownership")
+        except NotImplementedError as error:
+            raise TypeError("Selection builder must expose model and session ownership") from error
+        for join in selection.joins:
+            selected = selected.join(join.target, join.onclause, isouter=join.isouter)
+        selected = selected.where(*selection.criteria)
+        if selection.load_options:
+            selected = selected.options(*selection.load_options)
+        if selection.ordering:
+            selected = selected.order_by(*selection.ordering)
+        if selection.lock is not None:
+            selected = selected.with_for_update(of=selection.lock.of, skip_locked=selection.lock.skip_locked)
+        if selection.execution:
+            selected = selected.execution_options(**selection.execution)
+        return selected
 
     def apply_scope(self, statement: StatementQueryBuilder[T]) -> StatementQueryBuilder[T]:
         """Host override hook, invoked after projection initialization."""

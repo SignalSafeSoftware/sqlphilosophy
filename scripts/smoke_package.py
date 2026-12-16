@@ -19,11 +19,17 @@ IMPORT_MODULES = [
     "sqlphilosophy.sync.repository",
     "sqlphilosophy.sync.query",
     "sqlphilosophy.sql",
+    "sqlphilosophy.query_selection",
+    "sqlphilosophy.sync.read_repository",
+    "sqlphilosophy.audit.model",
 ]
 
 NAMED_IMPORTS: list[tuple[str, list[str]]] = [
     ("sqlphilosophy.sorting", ["ListQuery"]),
     ("sqlphilosophy.sync.repository", ["BaseRepository"]),
+    ("sqlphilosophy.query_selection", ["QuerySelection", "QueryJoin", "QueryLock"]),
+    ("sqlphilosophy.sync.read_repository", ["ReadModel", "ReadRepository"]),
+    ("sqlphilosophy.audit.model", ["TimestampModel"]),
 ]
 
 TYPED_PACKAGE = "sqlphilosophy"

@@ -18,6 +18,8 @@ Portable SQLAlchemy repository kit: sync and async CRUD, fluent statement builde
 | **Python** | 3.12+ |
 | **License** | MIT — see [LICENSE](./LICENSE) |
 
+See [immutable query selections](docs/usage/immutable-selection.md) for model/session-bound composition, and [the current release changefile](docs/releases/2026-12-16-query-selection.md) for the additive `0.4.1` migration.
+
 ## Documentation
 
 | Resource | Description |
