@@ -103,8 +103,10 @@ def test_assembly_scopes_joins_filters_count_page_and_statement_flags(sync_sessi
 
 
 def test_selection_must_match_repository_model(sync_session: Session) -> None:
+    repository = BaseRepository(Widget, sync_session)
+    selection = QuerySelection(Tag)
     with pytest.raises(TypeError, match="another repository model"):
-        BaseRepository(Widget, sync_session).assemble_selection(QuerySelection(Tag))
+        repository.assemble_selection(selection)
 
 
 @pytest.mark.parametrize("mismatch", ["model", "session", "scope_model", "scope_session"])
@@ -134,10 +136,11 @@ def test_builder_missing_ownership_is_rejected(sync_session: Session) -> None:
         def model(self):
             raise NotImplementedError
 
+    repository = BaseRepository(Widget, sync_session)
+    selection = QuerySelection(Widget)
+    statement = Unowned(sync_session, Widget)
     with pytest.raises(TypeError, match="expose model and session"):
-        BaseRepository(Widget, sync_session).assemble_selection(
-            QuerySelection(Widget), statement=Unowned(sync_session, Widget)
-        )
+        repository.assemble_selection(selection, statement=statement)
 
 
 @pytest.mark.parametrize("member", ["model", "session", "options", "execution_options"])

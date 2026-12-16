@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from types import MappingProxyType
 
 from sqlalchemy.orm import DeclarativeBase
@@ -32,10 +32,10 @@ class QueryLock:
 
 
 @dataclass(frozen=True)
-class QuerySelection[Model: DeclarativeBase]:
+class QuerySelection[EntityT: DeclarativeBase]:
     """Describe a repository selection; fluent additions never mutate another caller."""
 
-    model: type[Model]
+    model: type[EntityT]
     criteria: tuple[SqlFilter, ...] = ()
     joins: tuple[QueryJoin, ...] = ()
     load_options: tuple[ORMOption, ...] = ()
@@ -63,8 +63,8 @@ class QuerySelection[Model: DeclarativeBase]:
                 )
             object.__setattr__(self, "execution", MappingProxyType(execution))
 
-    def where(self, *criteria: SqlFilter) -> QuerySelection[Model]:
-        return replace(self, criteria=(*self.criteria, *criteria))
+    def where(self, *criteria: SqlFilter) -> QuerySelection[EntityT]:
+        return self._copy(criteria=criteria)
 
     def join(
         self,
@@ -72,25 +72,45 @@ class QuerySelection[Model: DeclarativeBase]:
         onclause: SqlFilter | None = None,
         *,
         isouter: bool = False,
-    ) -> QuerySelection[Model]:
-        return replace(self, joins=(*self.joins, QueryJoin(target, onclause, isouter)))
+    ) -> QuerySelection[EntityT]:
+        return self._copy(joins=(QueryJoin(target, onclause, isouter),))
 
-    def outerjoin(self, target: JoinTarget, onclause: SqlFilter | None = None) -> QuerySelection[Model]:
+    def outerjoin(self, target: JoinTarget, onclause: SqlFilter | None = None) -> QuerySelection[EntityT]:
         return self.join(target, onclause, isouter=True)
 
-    def options(self, *options: ORMOption) -> QuerySelection[Model]:
-        return replace(self, load_options=(*self.load_options, *options))
+    def options(self, *options: ORMOption) -> QuerySelection[EntityT]:
+        return self._copy(load_options=options)
 
-    def order_by(self, *clauses: SQLColumnExpression[object]) -> QuerySelection[Model]:
-        return replace(self, ordering=(*self.ordering, *clauses))
+    def order_by(self, *clauses: SQLColumnExpression[object]) -> QuerySelection[EntityT]:
+        return self._copy(ordering=clauses)
 
-    def with_for_update(self, *, of: JoinTarget | None = None, skip_locked: bool = False) -> QuerySelection[Model]:
-        return replace(self, lock=QueryLock(of=of, skip_locked=skip_locked))
+    def with_for_update(self, *, of: JoinTarget | None = None, skip_locked: bool = False) -> QuerySelection[EntityT]:
+        return self._copy(lock=QueryLock(of=of, skip_locked=skip_locked))
 
-    def execution_options(self, **options: object) -> QuerySelection[Model]:
+    def execution_options(self, **options: object) -> QuerySelection[EntityT]:
         """Bind scalar statement flags, never schema mappings or shared caches.
 
         Structured options remain available on repository-owned builders. They
         cannot be represented as immutable request-local selection values.
         """
-        return replace(self, execution={**(self.execution or {}), **options})
+        return self._copy(execution={**(self.execution or {}), **options})
+
+    def _copy(
+        self,
+        *,
+        criteria: tuple[SqlFilter, ...] = (),
+        joins: tuple[QueryJoin, ...] = (),
+        load_options: tuple[ORMOption, ...] = (),
+        ordering: tuple[SQLColumnExpression[object], ...] = (),
+        lock: QueryLock | None = None,
+        execution: Mapping[str, object] | None = None,
+    ) -> QuerySelection[EntityT]:
+        return QuerySelection(
+            model=self.model,
+            criteria=(*self.criteria, *criteria),
+            joins=(*self.joins, *joins),
+            load_options=(*self.load_options, *load_options),
+            ordering=(*self.ordering, *ordering),
+            lock=self.lock if lock is None else lock,
+            execution=self.execution if execution is None else execution,
+        )
