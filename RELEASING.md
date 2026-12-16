@@ -1,3 +1,7 @@
+## Coordinated 0.4.1 prerequisite — 2026-12-16
+
+The user authorized package publication, dependency-order updates and relevant GitHub Pages deployment. This additive SQL release precedes API Philosophy/host adoption. Package CI SonarCloud is allowed; DeliveryPlus scans remain excluded. Keep existing coverage, dependency and trusted OIDC publisher gates intact. Publish immutable `v0.4.1` only after the exact reviewed default-branch revision passes, then verify registry wheel/source bytes before dependent locks are finalized. See [the changefile](docs/releases/2026-12-16-query-selection.md).
+
 # Releasing `sqlphilosophy`
 
 The current published release is **0.3.6**, verified from PyPI metadata. **0.4.0** is prepared for SQLAlchemy 2.1; publish only after its reviewed source, complete checks and exact artifacts are approved. Repository: [SignalSafeSoftware/sqlphilosophy](https://github.com/SignalSafeSoftware/sqlphilosophy).
@@ -24,7 +28,7 @@ Run both SQLite examples (`docs/examples/typed_repository_sync.py` and
 
 Build declarations use setuptools `>=84.2.1,<85` and wheel `>=0.46.2,<1`.
 `build-constraints.txt` seals the observed current builder (setuptools 84.2.1,
-wheel 0.48.0 and the owning lock's packaging 26.3), with official distribution
+wheel 0.48.0 and the owning lock's packaging 26.4), with official distribution
 hashes. `build-minimum-constraints.txt` qualifies wheel 0.46.2 with the same
 setuptools minimum and packaging closure. CI audits both graphs at all severities
 and runs the normal build/metadata/installed-wheel smoke under each. Editable

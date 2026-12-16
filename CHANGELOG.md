@@ -5,7 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.2.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.1] - 2026-12-16
+
+### Added
+
+- Immutable `QuerySelection` values for criteria, joins, loader options, ordering, locks and scalar execution flags. Repository assembly verifies exact model/session ownership and applies the repository visibility scope once before execution.
+- Public statement-builder ownership, loader options and execution options; preserve metadata-only composition and explicit execution rejection.
+- Keep audit models in `sqlphilosophy.audit.model` and nominal read identity in `sqlphilosophy.sync.read_repository`; no compatibility facade or duplicate model identity.
+- Add scoped execution, immutable input, ownership rejection and packed import regressions; update the typed runnable example and release documentation.
 
 ### Security
 

@@ -14,6 +14,7 @@ from sqlalchemy import ForeignKey, Numeric, String, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 import sqlphilosophy
+from sqlphilosophy.query_selection import QuerySelection
 from sqlphilosophy.sorting import ListQuery, SortConfig, SortSpec
 from sqlphilosophy.sync.protocols import RepositoryFactory
 from sqlphilosophy.sync.query import SqlAlchemyStatementBuilder, StatementQueryBuilder
@@ -77,7 +78,8 @@ class UserRepository(BaseRepository[User, "AppRepositoryFactory"]):
         return self.first(username=username)
 
     def active_users(self) -> list[User]:
-        return list(self.filter(is_active=True))
+        selection = QuerySelection(User).where(User.is_active.is_(True))
+        return list(self.assemble_selection(selection).scalars().all())
 
     def list_for_company(self, company_id: int) -> list[User]:
         return list(self.filter(company_id=company_id))
