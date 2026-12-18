@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Protocol, cast
 
-from sqlalchemy import ForeignKey, Numeric, String, create_engine
+from sqlalchemy import Engine, ForeignKey, Numeric, String, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 import sqlphilosophy
@@ -202,6 +202,13 @@ class SessionRepositoryFactory:
 
 def main() -> None:
     engine = create_engine("sqlite:///:memory:", future=True)
+    try:
+        run_example(engine)
+    finally:
+        engine.dispose()
+
+
+def run_example(engine: Engine) -> None:
     Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
