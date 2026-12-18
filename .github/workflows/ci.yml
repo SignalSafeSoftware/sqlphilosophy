@@ -157,7 +157,10 @@ jobs:
               uses: actions/download-artifact@v8
               with:
                   name: coverage
-                  path: .
+                  path: ${{ runner.temp }}/verified-artifact-1
+                  skip-decompress: true
+            - name: Extract verified artifact in the workspace
+              run: python3 -m zipfile -e "$RUNNER_TEMP/verified-artifact-1/"* .
 
             - uses: actions/setup-python@v7
               with:
