@@ -64,6 +64,7 @@ version = { file = ["src/sqlphilosophy/VERSION"] }
 sqlphilosophy = ["py.typed", "VERSION"]
 
 [tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 addopts = "--cov=sqlphilosophy --cov=docs/examples --cov=scripts.audit_requirements --cov-report=term-missing --cov-fail-under=100"

@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from sqlalchemy import func, select, union_all
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import DeclarativeBase, Session
 from sqlalchemy.orm.interfaces import ORMOption
 from sqlalchemy.sql import Select
@@ -347,7 +348,7 @@ class SqlAlchemyStatementBuilder[T: DeclarativeBase](StatementQueryBuilder[T]):
         With one or more ``columns``, delegates to SQLAlchemy's PostgreSQL
         ``DISTINCT ON`` semantics, which is not supported on all dialects.
         """
-        self._stmt = self._stmt.distinct(*columns)
+        self._stmt = self._stmt.ext(distinct_on(*columns)) if columns else self._stmt.distinct()
         return self
 
     def group_by(self, *clauses: SqlClause) -> SqlAlchemyStatementBuilder[T]:
