@@ -30,3 +30,7 @@ publishers. Publishing requires a complete reviewed registry inventory no older
 than seven days; recorded evidence is not a live registry query. Keep archived
 and RuleAtlas repositories excluded and preserve stronger package requirements.
 <!-- shared-sonar-policy:end -->
+
+## Generated code
+
+When preparing a commit, reviewing generated files or changing generation or artifact tracking, follow [Generated code hygiene](.codex/skills/generated-code-hygiene/SKILL.md).
