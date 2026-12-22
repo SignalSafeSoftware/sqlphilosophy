@@ -277,6 +277,7 @@ def test_filter_pagination_returns_expected_page(sync_session: Session) -> None:
     repo = BaseRepository(Widget, sync_session)
     for i in range(3):
         repo.create(name=f"p{i}")
+    assert len(repo.filter(page=2)) == len(repo.get_all(page=2)) == 3
     assert len(repo.filter(page=2, limit=1)) == 1
     assert len(repo.get_all(page=1, limit=2)) == 2
 

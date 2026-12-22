@@ -87,6 +87,10 @@ page = user_repo.filter(page=1, limit=20, is_active=True)
 page = await user_repo.filter(page=1, limit=20, is_active=True)
 ```
 
+For both `filter` and `get_all`, supply `limit` to paginate. Without a limit,
+a positive `page` is validated but all matching rows are returned, even when
+`page` is greater than one. Use a bounded limit for large collections.
+
 ## `get_all`
 
 ```python
