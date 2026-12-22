@@ -26,7 +26,7 @@ jobs:
             matrix:
                 python-version: ["3.12", "3.13", "3.15"]
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
             - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
               with:
@@ -46,7 +46,7 @@ jobs:
                   python .codex/skills/sonar-code-audit/scripts/verify_publishers.py --policy .github/publishing-policy.json
                   --inventory .github/trusted-publishers.json --repository '${{ github.repository }}' --configuration-only
 
-            - uses: actions/setup-python@v7
+            - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
               with:
                   python-version: ${{ matrix.python-version }}
 
@@ -94,9 +94,9 @@ jobs:
             matrix:
                 python-version: ["3.12", "3.13", "3.15"]
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-            - uses: actions/setup-python@v7
+            - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
               with:
                   python-version: ${{ matrix.python-version }}
 
@@ -118,7 +118,7 @@ jobs:
 
             - name: Upload coverage
               if: matrix.python-version == '3.12'
-              uses: actions/upload-artifact@v7
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: coverage
                   path: coverage.xml
@@ -149,12 +149,12 @@ jobs:
               run: |
                   echo "::error::Language and complete dependency checks must succeed."
                   exit 1
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0
 
             - name: Download coverage
-              uses: actions/download-artifact@v8
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: coverage
                   path: ${{ runner.temp }}/verified-artifact-1
@@ -162,7 +162,7 @@ jobs:
             - name: Extract verified artifact in the workspace
               run: python3 -m zipfile -e "$RUNNER_TEMP/verified-artifact-1/"* .
 
-            - uses: actions/setup-python@v7
+            - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
               with:
                   python-version: "3.12"
 
@@ -244,7 +244,7 @@ jobs:
 
             - name: Preserve complete-verification evidence
               if: always()
-              uses: actions/upload-artifact@v7
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: sqlphilosophy-sonar-verification-${{ github.sha }}
                   path: |
@@ -256,7 +256,7 @@ jobs:
 
             - name: Sonar PR comment
               if: github.event_name == 'pull_request'
-              uses: actions/github-script@v9
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
               with:
                   script: |
                       const body = `SonarCloud analysis for \`sqlphilosophy\` (\`SignalSafeSoftware_sqlphilosophy\`) completed with result \`${{ job.status }}\`.`;
@@ -279,9 +279,9 @@ jobs:
               run: |
                   echo "::error::Language checks, dependency audit and trusted-ref Sonar gate must succeed."
                   exit 1
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-            - uses: actions/setup-python@v7
+            - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
               with:
                   python-version: "3.12"
 
@@ -335,9 +335,9 @@ jobs:
             id-token: write
         environment: pypi
         steps:
-            - uses: actions/checkout@v7
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-            - uses: actions/setup-python@v7
+            - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
               with:
                   python-version: "3.12"
 

@@ -111,6 +111,7 @@ async def test_async_get_many_filter_count(async_session: AsyncSession) -> None:
     assert await repo.get_many([]) == []
     assert await repo.count(active=True) == 1
     assert len(await repo.filter(active=True)) == 1
+    assert len(await repo.filter(page=2)) == len(await repo.get_all(page=2)) == 2
 
 
 @pytest.mark.asyncio
