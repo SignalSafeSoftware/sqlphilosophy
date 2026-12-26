@@ -34,3 +34,7 @@ and RuleAtlas repositories excluded and preserve stronger package requirements.
 ## Generated code
 
 When preparing a commit, reviewing generated files or changing generation or artifact tracking, follow [Generated code hygiene](.codex/skills/generated-code-hygiene/SKILL.md).
+
+## Dependency updates
+
+Follow [Dependency lifecycle management](.codex/skills/dependency-lifecycle-management/SKILL.md) for version selection, support reviews and routine or security patches.
